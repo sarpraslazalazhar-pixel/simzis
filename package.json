@@ -1,0 +1,13 @@
+{
+  "name": "sistem-layanan-mpz",
+  "private": true,
+  "description": "Portal Kemitraan MPZ LAZWAF Al Azhar — Tailwind CSS v4 build",
+  "scripts": {
+    "build:css": "tailwindcss -i resources/css/app.css -o public/assets/css/tailwind.css --minify",
+    "watch:css": "tailwindcss -i resources/css/app.css -o public/assets/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

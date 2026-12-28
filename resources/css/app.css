@@ -1,0 +1,709 @@
+@import "tailwindcss";
+@import "../../public/assets/css/tokens.css";
+@import "../../public/assets/css/base.css" layer(base);
+@import "../../public/assets/css/app.css" layer(components);
+
+@source "../../app/Views/**/*.php";
+@source "../../app/Helpers/**/*.php";
+@source "../../public/assets/js/**/*.js";
+
+@theme {
+    /* Core Brand & Layout Palette */
+    --color-deep-navy: #0f1b35;
+    --color-royal-blue: #2563eb;
+    --color-royal-blue-hover: #1d4ed8;
+    --color-soft-blue: #eff6ff;
+    --color-cloud-white: #f6f8fc;
+    --color-cool-gray: #e2e8f0;
+    --color-table-head: #eef2f7;
+    --color-row-hover: #f4f7fc;
+    --color-midnight: #0f172a;
+    --color-slate-ink: #64748b;
+
+    /* Semantic Status Colors */
+    --color-ok-ink: #15803d;
+    --color-ok-bg: #dcfce7;
+    --color-info-ink: #1d4ed8;
+    --color-info-bg: #dbeafe;
+    --color-warn-ink: #b45309;
+    --color-warn-bg: #fef3c7;
+    --color-err-ink: #dc2626;
+    --color-err-bg: #fee2e2;
+    --color-ext-ink: #7c3aed;
+    --color-ext-bg: #ede9fe;
+
+    /* Typography */
+    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    /* Radii: 10px inputs, 16px cards */
+    --radius-input: 10px;
+    --radius-card: 16px;
+
+    /* Whisper-thin Material 3 Elevation */
+    --shadow-card: 0 1px 2px rgba(15, 27, 53, 0.04);
+    --shadow-dialog: 0 12px 32px rgba(15, 27, 53, 0.14);
+}
+
+@layer components {
+    .mpz-page select[aria-invalid="true"] + .mpz-select-error {
+        @apply block;
+    }
+
+    /* Native modal dialog sizing */
+    .mpz-quick-dialog[open] {
+        @apply flex flex-col max-h-[calc(100dvh-2rem)];
+    }
+
+    .swal2-container {
+        @apply z-[900] font-sans;
+    }
+
+    /* Quick affiliation segmented pills on /mpz */
+    .mpz-aff-pill {
+        @apply inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-white/70 hover:text-midnight focus-visible:outline-2 focus-visible:outline-royal-blue focus-visible:outline-offset-1;
+    }
+
+    .mpz-aff-pill .mpz-aff-count {
+        @apply inline-flex min-w-5 items-center justify-center rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[0.68rem] font-bold text-slate-700;
+    }
+
+    .mpz-aff-pill.is-active {
+        @apply bg-white text-royal-blue shadow-card;
+    }
+
+    .mpz-aff-pill.is-active .mpz-aff-count {
+        @apply bg-soft-blue text-royal-blue;
+    }
+
+    .mpz-aff-pill.has-alert:not(.is-active) .mpz-aff-count {
+        @apply bg-warn-bg text-warn-ink;
+    }
+
+    /* Detail page accessible tabs on /mpz/{id} */
+    .mpz-tab-btn {
+        @apply inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 border-0 border-b-2 border-transparent bg-transparent px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-soft-blue/50 hover:text-midnight focus-visible:outline-2 focus-visible:outline-royal-blue focus-visible:-outline-offset-2;
+    }
+
+    .mpz-tab-btn[aria-selected="true"] {
+        @apply border-royal-blue text-royal-blue;
+    }
+
+    .mpz-tab-btn .mpz-tab-count {
+        @apply inline-flex min-w-5 items-center justify-center rounded-full bg-slate-100 px-1.5 py-0.5 text-[0.68rem] font-bold text-slate-700;
+    }
+
+    .mpz-tab-btn[aria-selected="true"] .mpz-tab-count {
+        @apply bg-soft-blue text-royal-blue;
+    }
+
+    /* Responsive table-to-card layout for Database MPZ (aligned with Tailwind max-lg < 1024px) */
+    @media (max-width: 1023px) {
+        .mpz-tw-table tbody td::before {
+            content: attr(data-label);
+            @apply block text-[0.68rem] font-bold uppercase tracking-wider text-slate-600 mb-0.5;
+        }
+
+        .mpz-tw-table tbody td.mpz-td-cat::before,
+        .mpz-tw-table tbody td.mpz-td-name::before,
+        .mpz-tw-table tbody td.mpz-td-action::before {
+            content: none;
+        }
+    }
+}
+
+@layer utilities {
+    /* Selected states placed in utilities layer so (0,2,0) beats base utility classes */
+    .mpz-cat-card.is-selected,
+    .mpz-cat-card.is-selected:hover {
+        border-color: var(--color-royal-blue);
+        background-color: var(--color-royal-blue);
+        color: #ffffff;
+    }
+
+    .mpz-cat-card.is-selected:hover {
+        border-color: var(--color-royal-blue-hover);
+        background-color: var(--color-royal-blue-hover);
+    }
+
+    .mpz-cat-card.is-selected .ms-icon {
+        color: #ffffff;
+    }
+
+    .mpz-seg-radio.is-selected,
+    .mpz-seg-radio.is-selected:hover {
+        border-color: var(--color-royal-blue);
+        background-color: var(--color-soft-blue);
+        color: var(--color-info-ink);
+        font-weight: 700;
+    }
+
+    .mpz-mode-card.is-selected,
+    .mpz-mode-card.is-selected:hover {
+        border-color: var(--color-royal-blue);
+        background-color: var(--color-soft-blue);
+        box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Allow floating Tom Select dropdowns to escape modal edges cleanly */
+    .mpz-quick-dialog {
+        overflow: visible;
+    }
+
+    .app-dialog .ts-dropdown {
+        position: fixed;
+        z-index: 950;
+        margin-top: 0;
+    }
+
+    .app-dialog .ts-dropdown .ts-dropdown-content {
+        max-height: 12.5rem;
+        overflow-y: auto;
+    }
+
+    /* Guarantee zero double border on all dropdown controls */
+    .ts-wrapper.form-select,
+    .ts-wrapper.tw-select,
+    .ts-wrapper.focus {
+        border: 0 !important;
+        outline: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        background: transparent !important;
+    }
+
+    .ts-control > input,
+    .ts-control > input:focus,
+    .ts-control > input:focus-visible {
+        border: 0 !important;
+        outline: none !important;
+        box-shadow: none !important;
+    }
+
+    .nav-link.is-active .ms-icon {
+        color: #ffffff;
+    }
+
+    .data-table thead th {
+        background-color: var(--color-table-head);
+    }
+
+    .data-table tbody tr:hover {
+        background-color: var(--color-row-hover);
+    }
+}
+
+/* Unlayered Tom Select overrides so they cleanly beat unlayered vendor tom-select.min.css */
+.ts-wrapper,
+.ts-wrapper.form-select,
+.ts-wrapper.tw-select,
+.ts-wrapper.focus {
+    position: relative;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    appearance: none;
+    font-family: var(--font-sans);
+}
+
+.ts-wrapper.single {
+    --ts-pr-caret: 2.5rem;
+    --ts-pr-min: 0.875rem;
+}
+
+.ts-wrapper.single .ts-control,
+.ts-wrapper.single.input-active .ts-control {
+    position: relative;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    min-height: 2.75rem;
+    padding: 0.5rem 2.5rem 0.5rem 0.875rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background-color: #ffffff;
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    box-shadow: none;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    cursor: pointer;
+}
+
+.ts-wrapper.single .ts-control:hover {
+    border-color: #94a3b8;
+}
+
+.ts-wrapper.single .ts-control::after {
+    content: "";
+    position: absolute;
+    right: 0.95rem;
+    top: 50%;
+    width: 0.45rem;
+    height: 0.45rem;
+    border: 0;
+    border-right: 1.75px solid var(--color-slate-ink);
+    border-bottom: 1.75px solid var(--color-slate-ink);
+    transform: translateY(-65%) rotate(45deg);
+    transition: transform 150ms ease, border-color 150ms ease;
+    pointer-events: none;
+}
+
+.ts-wrapper.single.dropdown-active .ts-control::after {
+    border-color: var(--color-royal-blue);
+    transform: translateY(-30%) rotate(-135deg);
+}
+
+.ts-wrapper.single.focus .ts-control,
+.ts-wrapper.single.dropdown-active .ts-control {
+    border-color: var(--color-royal-blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    outline: none;
+}
+
+.ts-wrapper.single .ts-control > .item {
+    color: var(--color-midnight);
+    font-size: 0.875rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ts-wrapper.single .ts-control > input {
+    min-width: 0;
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.ts-wrapper.single .ts-control > input::placeholder {
+    color: #64748b;
+    opacity: 1;
+}
+
+.ts-wrapper.single.disabled .ts-control,
+.ts-wrapper.single.disabled .ts-control:hover {
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+    color: #64748b;
+    opacity: 1;
+    cursor: not-allowed;
+}
+
+.ts-wrapper.single.disabled .ts-control::after {
+    border-color: #94a3b8;
+}
+
+.ts-wrapper.single.disabled .ts-control > input::placeholder {
+    color: #94a3b8;
+}
+
+/* Multi-select Tom Select styling (matching .ts-wrapper.single and input controls) */
+.ts-wrapper.multi .ts-control,
+.ts-wrapper.multi.has-items .ts-control,
+.ts-wrapper.multi.input-active .ts-control,
+.ts-wrapper.multi.has-items.input-active .ts-control {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2.75rem;
+    padding: 0.375rem 2.5rem 0.375rem 0.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background-color: #ffffff;
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.4;
+    box-shadow: none;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+    cursor: text;
+}
+
+.ts-wrapper.multi .ts-control::after {
+    content: "";
+    position: absolute;
+    right: 0.95rem;
+    top: 50%;
+    width: 0.45rem;
+    height: 0.45rem;
+    border: 0;
+    border-right: 1.75px solid var(--color-slate-ink);
+    border-bottom: 1.75px solid var(--color-slate-ink);
+    transform: translateY(-65%) rotate(45deg);
+    transition: transform 150ms ease, border-color 150ms ease;
+    pointer-events: none;
+}
+
+.ts-wrapper.multi.dropdown-active .ts-control::after {
+    border-color: var(--color-royal-blue);
+    transform: translateY(-30%) rotate(-135deg);
+}
+
+.ts-wrapper.multi .ts-control:hover,
+.ts-wrapper.multi.has-items .ts-control:hover {
+    border-color: #94a3b8;
+}
+
+.ts-wrapper.multi.focus .ts-control,
+.ts-wrapper.multi.has-items.focus .ts-control,
+.ts-wrapper.multi.dropdown-active .ts-control,
+.ts-wrapper.multi.has-items.dropdown-active .ts-control {
+    border-color: var(--color-royal-blue);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    outline: none;
+}
+
+.ts-wrapper.multi .ts-control.is-invalid,
+.ts-wrapper.multi.has-items .ts-control.is-invalid {
+    border-color: var(--color-err-ink);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12);
+}
+
+.ts-wrapper.multi .ts-control > div.item,
+.ts-wrapper.plugin-remove_button.multi:not(.rtl) .ts-control > div.item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    max-width: 100%;
+    padding: 0.2rem 0.2rem 0.2rem 0.625rem !important;
+    margin: 0;
+    border: 1px solid #bfdbfe;
+    border-radius: 9999px;
+    background-color: var(--color-soft-blue);
+    color: var(--color-info-ink);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-shadow: none;
+    box-shadow: none;
+    overflow: visible;
+}
+
+.ts-wrapper.multi .ts-control > div.item .remove,
+.ts-wrapper.plugin-remove_button.multi .ts-control > div.item .remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    margin-left: 0.1rem;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    color: var(--color-info-ink);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ts-wrapper.multi .ts-control > div.item .remove:hover,
+.ts-wrapper.plugin-remove_button.multi .ts-control > div.item .remove:hover {
+    background-color: #dbeafe;
+    color: var(--color-royal-blue-hover);
+}
+
+.ts-wrapper.multi .ts-control > input {
+    flex: 1 1 8rem;
+    min-width: 6rem;
+    margin: 0 !important;
+    padding: 0.125rem 0.125rem !important;
+    min-height: 1.625rem !important;
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.45 !important;
+}
+
+.ts-wrapper.multi .ts-control > input::placeholder {
+    color: #64748b;
+    opacity: 1;
+}
+
+.ts-dropdown .mpz-opt-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.ts-dropdown .mpz-opt-main {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ts-dropdown .mpz-opt-title {
+    display: block;
+    font-weight: 600;
+    color: var(--color-midnight);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ts-dropdown .mpz-opt-meta {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: #64748b;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ts-dropdown .mpz-opt-badge {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.15rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.ts-dropdown .mpz-opt-badge.is-empty {
+    background-color: var(--color-warn-bg);
+    color: var(--color-warn-ink);
+}
+
+.ts-dropdown .mpz-opt-badge.is-has {
+    background-color: var(--color-ok-bg);
+    color: var(--color-ok-ink);
+}
+
+/* Collapsible details strip on Manajemen Pengguna */
+.mpz-collapse > summary::-webkit-details-marker {
+    display: none;
+}
+
+.mpz-collapse .mpz-collapse-label-open {
+    display: none;
+}
+
+.mpz-collapse[open] .mpz-collapse-label-closed {
+    display: none;
+}
+
+.mpz-collapse[open] .mpz-collapse-label-open {
+    display: inline;
+}
+
+.mpz-collapse[open] .mpz-collapse-chevron {
+    transform: rotate(180deg);
+}
+
+.ts-dropdown {
+    z-index: 600;
+    margin-top: 0.375rem;
+    padding: 0.375rem;
+    border: 1px solid var(--color-cool-gray);
+    border-radius: 12px;
+    background-color: #ffffff;
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    box-shadow: var(--shadow-dialog);
+    overflow: hidden;
+}
+
+.ts-dropdown .ts-dropdown-content {
+    max-height: 16rem;
+    overflow-y: auto;
+}
+
+.ts-dropdown .option,
+.ts-dropdown [data-selectable].option {
+    padding: 0.5rem 0.75rem;
+    border-radius: 8px;
+    color: var(--color-midnight);
+    line-height: 1.35;
+    cursor: pointer;
+    transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ts-dropdown .active,
+.ts-dropdown [data-selectable].option.active {
+    background-color: var(--color-soft-blue);
+    color: var(--color-info-ink);
+}
+
+.ts-dropdown .selected {
+    font-weight: 600;
+    color: var(--color-royal-blue);
+}
+
+.ts-dropdown .optgroup-header {
+    padding: 0.5rem 0.75rem 0.25rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-slate-ink);
+    background: transparent;
+}
+
+.ts-dropdown .no-results {
+    padding: 0.625rem 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--color-slate-ink);
+}
+
+.ts-dropdown .wilayah-opt-meta {
+    display: block;
+    margin-top: 0.125rem;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: #64748b;
+}
+
+.app-dialog .ts-dropdown {
+    position: fixed;
+    z-index: 950;
+    margin-top: 0;
+}
+
+.app-dialog .ts-dropdown .ts-dropdown-content {
+    max-height: 13rem;
+    overflow-y: auto;
+}
+
+/* Unlayered Leaflet map styling trapped inside isolated stacking context below sidebar/dialogs */
+.mpz-leaflet-map {
+    position: relative;
+    z-index: 0;
+    isolation: isolate;
+    background-color: #eef2f7;
+    font-family: var(--font-sans);
+}
+
+.mpz-pin-icon {
+    background: transparent;
+    border: 0;
+}
+
+.mpz-pin-svg {
+    display: block;
+    filter: drop-shadow(0 2px 4px rgba(15, 27, 53, 0.28));
+    transition: transform 140ms ease;
+    transform-origin: center bottom;
+}
+
+.mpz-pin-icon:hover .mpz-pin-svg {
+    transform: scale(1.14);
+}
+
+.leaflet-popup-content-wrapper {
+    border-radius: 12px;
+    border: 1px solid var(--color-cool-gray);
+    box-shadow: var(--shadow-dialog);
+    color: var(--color-midnight);
+    font-family: var(--font-sans);
+}
+
+.leaflet-popup-content {
+    margin: 12px 14px;
+    line-height: 1.45;
+}
+
+.mpz-map-popup {
+    min-width: 200px;
+    max-width: 260px;
+    font-size: 0.8125rem;
+}
+
+.mpz-map-popup-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.mpz-map-popup-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.mpz-map-popup-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    background-color: var(--color-err-bg);
+    color: var(--color-err-ink);
+}
+
+.mpz-map-popup-aff {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    background-color: #f1f5f9;
+    color: #0f172a;
+}
+
+.mpz-map-popup-aff.is-external {
+    background-color: #ffedd5;
+    color: #9a3412;
+    box-shadow: inset 0 0 0 1px rgba(234, 88, 12, 0.35);
+}
+
+.mpz-map-popup-title {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: var(--color-midnight);
+}
+
+.mpz-map-popup-meta {
+    margin: 4px 0 0;
+    font-size: 0.75rem;
+    color: #475569;
+}
+
+.mpz-map-popup-note {
+    margin: 6px 0 0;
+    font-size: 0.7rem;
+    color: var(--color-slate-ink);
+    font-style: italic;
+}
+
+.mpz-map-popup-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--color-royal-blue);
+    text-decoration: none;
+}
+
+.mpz-map-popup-link:hover {
+    color: var(--color-royal-blue-hover);
+    text-decoration: underline;
+}

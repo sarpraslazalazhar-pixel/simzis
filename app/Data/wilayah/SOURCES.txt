@@ -1,0 +1,12 @@
+Sumber data: cahyadsn/wilayah (db/wilayah.sql)
+Referensi: Kepmendagri No 300.2.2-2138 Tahun 2025 (diperbarui 2026-02-13)
+Lisensi: MIT License — Copyright (c) 2025 cahya dsn (cahyadsn@gmail.com)
+
+Catatan adaptasi lokal:
+- Nama propinsi kode 31 diselaraskan ke "DKI Jakarta" dan kode 34 diselaraskan ke "DI Yogyakarta" agar cocok dengan mpz_indonesian_provinces() dan filter Propinsi pada Database MPZ.
+- Spasi ganda/ujung pada nama wilayah dirapikan.
+
+Sumber batas poligon propinsi (provinces-geo.json):
+- denyherianto/indonesia-geojson-topojson-maps-with-38-provinces (GeoJSON/indonesia-38-provinces.geojson)
+- Lisensi: Creative Commons Attribution 4.0 International (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
+- Adaptasi lokal: KODE_PROV diselaraskan ke kode Kepmendagri untuk 4 propinsi pemekaran Papua (93=Papua Selatan, 94=Papua Tengah, 95=Papua Pegunungan, 96=Papua Barat Daya) serta nama kode 34 menjadi "DI Yogyakarta".

@@ -1,0 +1,114 @@
+/* Portal Kemitraan MPZ Al Azhar
+ * Design tokens synchronized with the approved Tailwind CSS v4 palette:
+ * Deep Navy #0F1B35, Royal Blue #2563EB, Soft Blue #EFF6FF, Cloud White #F6F8FC,
+ * White #FFFFFF, Cool Gray #E2E8F0, Midnight #0F172A, Slate #64748B.
+ */
+
+:root {
+    color-scheme: light;
+
+    /* Deep Navy Sidebar */
+    --sidebar-bg: #0f1b35;
+    --sidebar-card: #162544;
+    --sidebar-border: rgba(226, 232, 240, 0.14);
+    --sidebar-ink: #f8fafc;
+    --sidebar-muted: #94a3b8;
+    --sidebar-hover-bg: rgba(37, 99, 235, 0.2);
+    --sidebar-active-bg: #2563eb;
+    --sidebar-active-ink: #ffffff;
+    --sidebar-logout: #fca5a5;
+    --sidebar-logout-hover: rgba(220, 38, 38, 0.16);
+
+    /* Cloud White Canvas & Surfaces */
+    --bg-canvas: #f6f8fc;
+    --bg-card: #ffffff;
+    --bg-subtle: #eef2f7;
+    --bg-pill-track: #e2e8f0;
+    --bg-row-hover: #f4f7fc;
+    --border-soft: #e2e8f0;
+    --border-input: #cbd5e1;
+
+    /* Brand & Accent Colors */
+    --brand-primary: #2563eb;
+    --brand-primary-hover: #1d4ed8;
+    --brand-on-primary: #ffffff;
+    --brand-sky: #2563eb;
+    --brand-sky-soft: #eff6ff;
+    --brand-rock: #93c5fd;
+    --brand-rock-soft: #eff6ff;
+    --brand-rock-ink: #1d4ed8;
+    --brand-merino: #fef3c7;
+    --brand-merino-ink: #b45309;
+    --brand-amber: #b45309;
+    --brand-amber-soft: #fef3c7;
+
+    /* Contextual Info Strip */
+    --info-strip-bg: #eff6ff;
+    --info-strip-border: #bfdbfe;
+    --info-strip-ink: #1d4ed8;
+
+    /* Text */
+    --ink-primary: #0f172a;
+    --ink-secondary: #64748b;
+    --ink-th: #64748b;
+    --scrim: rgba(15, 27, 53, 0.5);
+
+    /* Semantic Status Badges */
+    --ok-bg: #dcfce7;
+    --ok-ink: #15803d;
+    --info-bg: #dbeafe;
+    --info-ink: #1d4ed8;
+    --warn-bg: #fef3c7;
+    --warn-ink: #b45309;
+    --err-bg: #fee2e2;
+    --err-ink: #dc2626;
+    --ext-bg: #ede9fe;
+    --ext-ink: #7c3aed;
+
+    /* Typography */
+    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+    --text-xs: 0.78rem;
+    --text-sm: 0.875rem;
+    --text-base: 0.9375rem;
+    --text-md: 1.0625rem;
+    --text-lg: 1.25rem;
+    --text-xl: 1.5rem;
+    --text-figure: 1.875rem;
+
+    /* Radii: 10px inputs, 16px cards */
+    --radius-sm: 10px;
+    --radius-md: 10px;
+    --radius-lg: 16px;
+    --radius-xl: 16px;
+
+    /* Spacing */
+    --space-2xs: 4px;
+    --space-xs: 8px;
+    --space-sm: 12px;
+    --space-md: 16px;
+    --space-lg: 24px;
+    --space-xl: 32px;
+
+    /* Subtle Elevation (M3 whisper-thin) */
+    --shadow-card: 0 1px 2px rgba(15, 27, 53, 0.04);
+    --shadow-dialog: 0 12px 32px rgba(15, 27, 53, 0.14);
+    --shadow-toast: 0 8px 20px rgba(15, 27, 53, 0.18);
+
+    /* Layout & Z-Index */
+    --sidebar-w: 248px;
+    --sidebar-w-collapsed: 72px;
+    --mobile-topbar-h: 56px;
+    --content-max: 1680px;
+
+    --z-sticky: 200;
+    --z-scrim: 380;
+    --z-drawer: 400;
+    --z-toast: 520;
+
+    /* Calm Motion */
+    --dur-fast: 140ms;
+    --dur-med: 180ms;
+    --ease-std: cubic-bezier(0.2, 0, 0, 1);
+}
