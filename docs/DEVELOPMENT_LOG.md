@@ -2,6 +2,217 @@
 
 Catatan kronologis pekerjaan pada Sistem Layanan MPZ. Entri terbaru di atas. Setiap perubahan wajib menambah entri dengan format: ringkasan, file yang disentuh, verifikasi yang dijalankan, dan catatan risiko/batas.
 
+## 2026-12-30 — Tambah runner migrasi sementara `public/run.php`
+
+- Menambahkan script mandiri `public/run.php` untuk memeriksa status dan menjalankan migrasi CodeIgniter 4 (`MigrationRunner::latest()`) lewat browser (untuk hosting tanpa SSH) maupun CLI (`php public/run.php [status|migrate|delete]`).
+- Dilengkapi proteksi kunci akses (`MIGRATE_RUNNER_KEY` di `.env` atau kunci acak bawaan di dalam file), redirect setelah `?key=`, sesi cookie `HttpOnly` + `SameSite=Strict`, CSRF token per sesi, header `noindex, nofollow` & `no-store`, serta tombol/perintah **Hapus File `run.php`** (`unlink(__FILE__)`).
+- Script ini tidak dirujuk oleh route, layout, maupun file aplikasi mana pun sehingga aman dihapus kapan saja setelah migrasi selesai.
+- Verifikasi: `php -l public/run.php` (0 error) dan `php public/run.php status` (`Environment: development`, `Database: sistem_mpz (MySQLi)`, `Sudah jalan: 26 | Pending: 0`, exit 0).
+- Catatan: kunci akses tidak dicatat di dokumen ini. Segera hapus `public/run.php` setelah migrasi di server selesai.
+
+## 2026-12-30 — Perbaikan penghapusan Data Regional & tampilan kolom Sekolah
+
+- **Akar masalah:** 8 dari 9 regional di `/master/regional` tidak bisa dihapus meski sebagian besar menampilkan `0 Unit MPZ` dan `0 Koordinator`:
+  - `WIL-0001` & `WIL-0002` tertahan oleh unit MPZ yang sudah di-*soft-delete* (`mpz_units.deleted_at IS NOT NULL`) dan riwayat `region_memberships` yang sudah ditutup (`valid_to` terisi, FK `RESTRICT`).
+  - `REG-PUSAT`, `REG-DIY`, `REG-JATIM`, `REG-SUMBAR`, `REG-SULSEL` tertahan oleh `internal_schools.region_id` (FK `ON DELETE SET NULL`) sementara jumlah sekolah tidak tampil di tabel.
+  - `invitations.scope_region_id` (FK `RESTRICT`) belum diperiksa sebelum hapus sehingga berisiko memicu error FK 500.
+- **Perbaikan backend (`app/Controllers/RegionController.php`):**
+  - `index()` menambahkan hitungan `school_count` per regional via query terkelompok (aman dari perkalian silang JOIN) dan meneruskan flag `canReadSchools`.
+  - `delete()` hanya memblokir hapus bila masih ada **unit MPZ aktif**, **keanggotaan `region_memberships` aktif** (`valid_to IS NULL` atau `> hari ini` pada unit non-deleted), **penugasan koordinator** (`user_role_assignments`, aktif maupun riwayat), atau **undangan koordinator** (`invitations`, aktif maupun riwayat), serta menyusun pesan error spesifik berisi jenis dan jumlah relasi penghambat.
+  - Untuk regional tanpa penghambat di atas, `delete()` berjalan dalam transaksi (`transBegin/Commit/Rollback`): melepas `internal_schools.region_id`, `mpz_units.region_id` (unit soft-deleted), `mpz_groups.region_id`, dan `onboarding_requests.proposed_region_id` menjadi `NULL`, menghapus sisa `region_memberships` yang sudah tertutup/milik unit terhapus, lalu mencatat ringkasan jumlah relasi yang dilepas/dibersihkan di `audit_events` (`REGION_DELETE`).
+- **Perbaikan UI (`app/Views/master/regions.php`):**
+  - Menambahkan kolom **`Sekolah`** (tautan ke `/sekolah-al-azhar?region_id={id}` bagi pengguna berizin `schools.read`) di antara `Unit MPZ` dan `Koordinator`.
+  - Memperbarui dialog konfirmasi hapus (`data-confirm`) untuk memperingatkan jumlah data sekolah yang akan dilepas dari regional saat `school_count > 0`.
+- **Pengujian (`tests/feature/CoreMasterCrudTest.php`):**
+  - Menambahkan `testDeleteRegionAllowsArchivedMembershipsAndDetachesSchoolsButBlocksCoordinatorAndInvitation()`.
+- Verifikasi:
+  - `php -l` pada `RegionController.php`, `regions.php`, dan `CoreMasterCrudTest.php` (`0 error`).
+  - Uji kelas CSS Tailwind (`bg-slate-100`, `hover:bg-blue-100`, `hover:text-royal-blue` tersedia di `public/assets/css/tailwind.css`).
+  - Uji baca & simulasi transaksi *rollback* MySQL terhadap seluruh 9 regional (`WIL-0001`, `WIL-0002`, dan 5 regional bersekolah dapat dihapus tanpa error FK; `REG-JATENG` tetap diblokir karena `1 penugasan koordinator aktif`).
+- Catatan: PHPUnit belum dapat dijalankan secara lokal karena `vendor/` masih `--no-dev`. Tidak ada perubahan pada file JS/CSS sehingga versi aset tidak berubah.
+
+## 2026-12-30 — Master Data Layanan dinamis, relasi many-to-many Akad, sinkronisasi Campaign Al Azhar Peduli & pilihan Campaign per baris akad
+
+- **Migrasi, Model & Seeder (`app/Database/Migrations/2026-12-30-000026_CreateDynamicServicesAndCampaignSync.php`, `app/Models/{ServiceModel,CampaignModel}.php`, `app/Database/Seeds/CoreSeeder.php`):**
+  - Memperluas tabel `services` dengan `segment_type` (`REGULAR` | `MOMENTUM`) dan `is_system` (`1` untuk 3 layanan inti `ZISWAF`, `RAMADAN`, `QURBAN`; menstandarkan nama `ZISWAF`).
+  - Menambahkan tabel pivot *many-to-many* **`service_akad_items`** (`service_id`, `akad_item_id`) dengan backfill otomatis dari `akad_items.service_code` (18 tautan awal: 7 `ZISWAF`, 9 `RAMADAN`, 2 `QURBAN`).
+  - Memperluas tabel `campaigns` dengan metadata sinkronisasi portal (`source`, `external_id`, `external_slug`, `external_url`, `external_category`, `last_synced_at`), menambahkan `deposit_lines.campaign_id` (FK `SET NULL`), membersihkan 3 campaign dummy lama yang belum terpakai (`CMP-ZISWAF-2026`, `CMP-RAMADAN-1447`, `CMP-KEMANUSIAAN`), serta menambahkan izin `services.read` & `services.manage` pada peran `super_admin` dan `admin_laz`.
+- **Modul Terpisah `Data Layanan` (`/master/layanan`) & Perapihan `Data Akad` (`/master/akad`):**
+  - Menambahkan `app/Controllers/ServiceController.php`, `app/Views/master/services.php`, route `master/layanan*` (`app/Config/Routes.php`), modul permission `layanan` (`app/Libraries/PermissionCatalog.php`), dan item menu sidebar **`Data Layanan`** di atas **`Data Akad`** (`app/Controllers/BaseController.php`).
+  - Mendukung CRUD penuh layanan (Tambah, Edit, Aktifkan/Nonaktifkan, Hapus dengan *delete guard* layanan inti/terpakai), pengaturan `Kelompok Layanan` (`Reguler (Loyal)` vs `Momentum (Musiman)`), dan dialog **`Kelola Akad`** (*checklist* searchable dengan guardrail `ZAKAT_FITRAH` khusus `RAMADAN`).
+  - Memperbarui `app/Controllers/AkadController.php` & `app/Views/master/akad.php` menjadi **`Data Akad`** dengan tab filter layanan dinamis dari tabel `services` dan *checkbox* multi-layanan per akad (tetap mempertahankan tab **Katalog Qurban**, **Kalender Hijriah**, dan pengingat H-7 **Sidang Isbat**).
+  - Memperbarui `app/Libraries/CollectionPolicy.php` (`allServices()`, `serviceLabels()`, `serviceLabel()`, `serviceSegmentMap()`, `items()`, `itemsGrouped()`) serta `app/Libraries/HijriCalendar.php` agar 3 layanan inti tetap mengikuti aturan musim Hijriah Kemenag RI sedangkan layanan tambahan baru aktif sepanjang tahun selama berstatus Aktif.
+- **Sinkronisasi `Data Campaign` dari `donasi.alazharpeduli.or.id` (`app/Libraries/AlAzharPeduliCampaignSyncService.php`, `app/Controllers/CampaignController.php`, `app/Views/master/campaigns.php`):**
+  - Menambahkan `AlAzharPeduliCampaignSyncService` dan route `POST master/campaign/sinkronkan` untuk menarik campaign aktif dari endpoint JSON publik `/api/public/donasi/?page={n}&kategori=0` dengan *upsert* aman (`external_id`/`external_slug`), *auto-suggest* awal `service_code`/`akad_group`, tanpa menimpa pengaturan lokal admin saat sinkronisasi ulang, serta tetap mendukung campaign manual lokal.
+  - Merapikan kartu **Data Campaign** agar fokus pada daftar master campaign (sumber/link portal, dropdown tunggal **Khusus Layanan** dinamis dari tabel `services`, pilar/akad, status, dan **Realisasi MPZ** yang dihitung per baris akad `deposit_lines.campaign_id`).
+- **Pilihan Campaign Per Baris Akad & Dashboard Dinamis (`app/Controllers/{DepositController,RefundController,DashboardController}.php`, `app/Libraries/DepositService.php`, `app/Views/collections/{_form_fields,history,detail}.php`, `app/Views/refunds/{unit,batch_detail}.php`, `app/Views/dashboard/index.php`, `public/assets/js/{collections,dashboard,app}.js`):**
+  - Menghapus dropdown duplikat Campaign di header form setoran dan mengganti kotak ketik bebas `Campaign (Opsional)` di tiap baris akad menjadi dropdown Campaign yang otomatis tersaring sesuai Layanan terpilih + validasi server di `DepositService::save()`.
+  - Menampilkan badge Campaign per baris akad pada Detail Setoran, Riwayat Transaksi (termasuk filter `campaign_id` berbasis baris), dan Pengembalian Dana.
+  - Menjadikan filter Layanan, kartu **Dana Dikelola LAZ**, grafik **Komposisi Layanan**, dan segmentasi **Keaktifan MPZ (`Loyal` / `Momentum` / `Prospek`)** di Dashboard dinamis membaca tabel `services` dan `segment_type`.
+- **Aset & Pengujian (`app/Views/layouts/{app,auth}.php`, `app/Views/errors/html/error_403.php`, `tests/feature/CoreMasterCrudTest.php`, `tests/unit/CampaignSyncTest.php`):**
+  - Sinkronisasi versi aset `tailwind.css?v=4.15`, `app.js?v=9.15`, `collections.js?v=7`, `dashboard.js?v=4`, `data-asset-ver`/`APP_ASSET_VERSION = '4.15-9.15-7-4'`.
+  - Memperbarui `CoreMasterCrudTest` dan menambahkan `CampaignSyncTest`.
+- Verifikasi:
+  - `php spark migrate` (`2026-12-30-000026_CreateDynamicServicesAndCampaignSync` exit 0) & `php spark db:seed CoreSeeder` (exit 0).
+  - `npm run build:css` (Tailwind v4.3.5, 1s, 0 error), `node --check` (`collections.js`, `dashboard.js`, `app.js` — 0 error), `php -l` pada seluruh 31 file PHP diubah/dibuat (`0 error`), dan `php spark routes`.
+  - Smoke test CLI `CollectionPolicy`, `HijriCalendar` (layanan baru diizinkan sepanjang tahun, `RAMADAN`/`QURBAN` tetap terkunci musim), uji sinkronisasi langsung ke `https://donasi.alazharpeduli.or.id` (`11` campaign aktif berhasil ditarik, uji sinkronisasi ulang ke-2 idempoten dan mempertahankan perubahan `service_code` lokal), serta perbaikan & verifikasi query subquery `EXISTS`/`NOT EXISTS` (`deposits.id` → alias `d.id`) pada `CampaignController::index()` dan `DepositController::listing()`.
+- Catatan: PHPUnit belum dapat dijalankan secara lokal karena `vendor/` masih `--no-dev`. Silakan lakukan *hard refresh* (`Ctrl + Shift + R`) di browser agar aset `v4.15 / collections.js?v=7 / dashboard.js?v=4` termuat.
+
+## 2026-12-30 — Pengingat otomatis H-7 Sidang Isbat & pembatasan khusus 3 bulan Isbat
+
+- **Helper Pengingat Sidang Isbat (`app/Libraries/HijriCalendar.php`):**
+  - Menambahkan konstanta `ISBAT_MONTHS = [9, 10, 12]` (Ramadan, Syawal, Dzulhijjah) serta `upcomingIsbatReminder(?string $isoDate = null, int $daysAhead = 7)` yang mendeteksi bulan Sidang Isbat terdekat pada jendela **H-7 s.d. H+1** bila belum dikonfirmasi di tabel `hijri_overrides`.
+- **Pembatasan 3 bulan Sidang Isbat (`app/Controllers/AkadController.php`, `app/Views/master/akad.php`):**
+  - Membatasi validasi `saveHijriOverride()` dan dropdown **Bulan Sidang Isbat** pada dialog `add-hijri-dialog` khusus ke **Ramadan (9)**, **Syawal (10)**, dan **Dzulhijjah (12)**, dengan prefill otomatis tahun, bulan, dan tanggal perkiraan MABIMS dari pengingat aktif.
+- **Banner Pengingat H-7 (`app/Controllers/DashboardController.php`, `app/Views/dashboard/index.php`, `app/Views/master/akad.php`):**
+  - Menampilkan banner peringatan kuning **`Menjelang Sidang Isbat 1 <Bulan> <Tahun> H`** beserta tanggal perkiraan MABIMS dan tombol **`Konfirmasi Tanggal`** di Dashboard (khusus pengguna berizin `akad.manage`) serta halaman `Data Akad` / tab `Kalender Hijriah`. Pengingat otomatis hilang begitu Admin menyimpan konfirmasi tanggal resmi.
+- **Pengujian (`tests/unit/HijriCalendarTest.php`):**
+  - Menambahkan `testUpcomingIsbatReminderWindowAndConfirmation()` (uji H-8, H-7 Ramadan, konfirmasi DB menghilangkan banner, Syawal, Dzulhijjah, dan Dzulqa'dah non-Isbat).
+- Verifikasi:
+  - `php -l` pada 6 file PHP diubah (`LINT_ERRORS=0`).
+  - Smoke test CLI `HijriCalendar::upcomingIsbatReminder()` (H-8=`null`, H-7 Ramadan=`1 Ramadan 1448 H`, pasca konfirmasi=`null`, Syawal=`1 Syawal 1448 H`, Dzulqa'dah=`null`, Dzulhijjah=`1 Dzulhijjah 1448 H`, hari ini `2026-12-30`=`null`).
+- Catatan: PHPUnit belum dapat dijalankan secara lokal karena `vendor/` masih `--no-dev`.
+
+## 2026-12-30 — Upgrade engine Kalender Hijriah ke MABIMS (1300–1630 H) & Koreksi Sidang Isbat berbasis DB
+
+- **Migrasi & Model (`app/Database/Migrations/2026-12-30-000025_CreateHijriOverridesTable.php`, `app/Models/HijriOverrideModel.php`):**
+  - Menambahkan tabel `hijri_overrides` (`hijri_year`, `hijri_month`, `start_date`, `source_note`, `updated_by`, timestamps, unique key `(hijri_year, hijri_month)`) untuk menyimpan koreksi tanggal 1 bulan Hijriah dari hasil Sidang Isbat tanpa mengubah kode.
+- **Engine MABIMS Offline PHP & JS (`app/Libraries/HijriCalendar.php`, `public/assets/js/collections.js`):**
+  - Mengganti fallback *Umm al-Qura* dengan bitmask hisab kriteria **MABIMS Kemenag RI** (993 karakter hex untuk 3.971 bulan / 1300–1630 H / 1882–2203 M) yang dipakai SIHAT Kemenag, memakai indeks hari integer UTC (`BASE_DAY = -31825` untuk `1882-11-13`) agar identik antara PHP dan JavaScript tanpa selisih zona waktu/DST.
+  - Menanamkan riwayat Sidang Isbat resmi `1436–1446 H` serta Kalender Hijriah Indonesia resmi `1447–1448 H` (mengoreksi `1 Dzulqa'dah 1449 H` dari `2028-03-27` menjadi `2028-03-28`).
+  - Memasang pengaman clamp `±2 hari` terhadap hisab MABIMS dan propagasi maju/mundur agar panjang setiap bulan selalu 29 atau 30 hari; lapisan prioritas override: `ISBAT_HISTORY` < `KEMENAG_OFFICIAL` < `hijri_overrides` (DB).
+  - Menambahkan helper `baseStartDate()`, `monthStartDate()`, `monthLength()`, `yearSeasonSummary()`, `dbOverrides()`, `setOverrides()`, dan `resetCache()`.
+- **UI & CRUD Koreksi Sidang Isbat (`app/Config/Routes.php`, `app/Controllers/AkadController.php`, `app/Views/master/akad.php`):**
+  - Menambahkan route `POST master/akad/hijri` (`saveHijriOverride`) dan `POST master/akad/hijri/(:num)/hapus` (`deleteHijriOverride`) dengan filter `permission:akad.manage` serta audit event `HIJRI_OVERRIDE_SAVE` / `HIJRI_OVERRIDE_DELETE`.
+  - Menambahkan tab **`Kalender Hijriah`** (`/master/akad?tab=hijri`) menampilkan ringkasan jadwal musim layanan per tahun Hijriah (tahun kini ± sekitar + 10 tahun ke depan), daftar koreksi DB, serta modal tambah/perbarui koreksi Sidang Isbat.
+- **Aset & Pengujian (`app/Views/layouts/{app,auth}.php`, `app/Views/errors/html/error_403.php`, `public/assets/js/app.js`, `tests/unit/HijriCalendarTest.php`):**
+  - Menyinkronkan versi aset ke `tailwind.css?v=4.14`, `collections.js?v=6`, `data-asset-ver`/`APP_ASSET_VERSION = '4.14-9.14-6-3'`.
+  - Memperluas `HijriCalendarTest` untuk menguji basis `1300-1`, tanggal resmi `1447–1448 H`, koreksi `1449-11` (`2028-03-28`), proyeksi 10 tahun ke depan `1458-9` (`2036-10-21`), pergeseran override dinamis, dan batas clamp `±2 hari`.
+- Verifikasi:
+  - `php spark migrate` (berhasil menjalankan `2026-12-30-000025_CreateHijriOverridesTable`).
+  - `php spark routes | Select-String 'master/akad'` (route `hijri` aktif dengan `csrf auth permission:akad.manage`).
+  - `npm run build:css` (Tailwind v4.3.5, 1s, 0 error).
+  - `node --check public/assets/js/collections.js` & `app.js` (0 error).
+  - `php -l` pada 10 file PHP yang dibuat/diubah (`LINT_ERRORS=0`).
+  - Uji silang PHP vs JS engine MABIMS pada 19 tanggal (1882–2036) + uji override & clamp (`BASE_DAY_CHECK=OK`, `HEX_LEN=993`, `OV_SHIFT=2028-01-29 | len8=30 | len9=29 | src=db`, `OV_CLAMP=2028-01-28`, seluruh hasil PHP dan JS identik).
+- Catatan: PHPUnit belum dapat dijalankan secara lokal karena `vendor/` masih `--no-dev`.
+
+## 2026-12-29 — Pemisahan Akad ZISWAF vs Amaliyah Ramadan & sinkronisasi Kalender Hijriah Kemenag RI
+
+- **Kalender Hijriah Pemerintah (`app/Libraries/HijriCalendar.php`):**
+  - Menambahkan library tunggal penentu tanggal Hijriah dan musim layanan berdasarkan ketetapan resmi Kemenag RI (Sidang Isbat / Kalender Hijriah Indonesia 1446–1449 H / 2025–2028) dengan fallback `IntlCalendar` (`id_ID@calendar=islamic-umalqura`, zona `Asia/Jakarta`, via `setTime()` millisecond) dan fallback tabular bila `ext-intl` tidak tersedia.
+  - Aturan musim layanan: bulan **Ramadan** (9) → `RAMADAN` (`allowed`: `RAMADAN`, `ZISWAF`), bulan **Dzulqa'dah–Dzulhijjah** (11–12) → `QURBAN` (`allowed`: `QURBAN`, `ZISWAF`), bulan lainnya → `ZISWAF` saja (tanpa `Zakat Fitrah` & `Fidyah`).
+- **Master Data Akad / Layanan (`app/Controllers/AkadController.php`, `app/Views/master/akad.php`):**
+  - Memperjelas label cakupan layanan (`ZISWAF & Amaliyah Ramadan`, `Khusus ZISWAF`, `Khusus Amaliyah Ramadan`, `Khusus Amaliyah Qurban`).
+  - Menambahkan banner **Kalender Hijriah Pemerintah** hari ini dan badge `Bulan Ini` beserta jendela Hijriah pada 3 kartu **Status Layanan Aktif**.
+  - Menambahkan tab tampilan **`Semua Akad`**, **`ZISWAF`** (tanpa Zakat Fitrah & Fidyah), **`Amaliyah Ramadan`** (termasuk Zakat Fitrah & Fidyah), **`Amaliyah Qurban`**, dan **`Katalog Qurban`**, plus badge warna per cakupan layanan dan catatan pemisah yang jelas.
+  - Guardrail server di `store()` & `update()`: menolak memindahkan `ZAKAT_FITRAH` ke luar layanan `RAMADAN`.
+- **Penghimpunan / Input Setoran (`app/Controllers/DepositController.php`, `app/Libraries/DepositService.php`, `app/Views/collections/_form_fields.php`, `public/assets/js/collections.js`):**
+  - **Perbaikan bug:** memulihkan definisi `$scope = $this->auth->accessibleUnitIds($queue ? 'collections.verify' : 'collections.read');` yang sempat hilang pada `DepositController::listing()`.
+  - Menampilkan badge live tanggal Hijriah tepat di bawah **`Tanggal Setor *`**, mengunci opsi layanan di luar musim Hijriah bagi pengguna non-admin, dan otomatis mengganti layanan + merender ulang pilihan akad saat `Tanggal Setor` berubah.
+  - Menambahkan opsi **`Override layanan manual (khusus Admin)`** bagi pengguna berizin `collections.manage`; validasi server di `DepositService::save()` menolak setoran di luar musim Hijriah tanpa override dan mencatat `manual_service_override` + `hijri_label` pada audit event saat override dipakai. Edit setoran lama dengan tanggal & layanan yang tidak berubah tetap diperbolehkan.
+- **Aset & Pengujian (`app/Views/layouts/{app,auth}.php`, `app/Views/errors/html/error_403.php`, `public/assets/js/app.js`, `tests/unit/HijriCalendarTest.php`, `tests/feature/CollectionsTest.php`):**
+  - Sinkronisasi versi aset: `tailwind.css?v=4.13`, `collections.js?v=5`, `data-asset-ver`/`APP_ASSET_VERSION = '4.13-9.14-5-3'`.
+  - Menambahkan `HijriCalendarTest` serta `testHijriSeasonEnforcementAndAdminOverride()` dan menyesuaikan tanggal setoran uji `QURBAN` di `CollectionsTest` ke `2026-05-20` (3 Dzulhijjah 1447 H).
+- Verifikasi:
+  - `npm run build:css` (Tailwind v4.3.5, 567ms, 0 error).
+  - `node --check public/assets/js/collections.js` & `node --check public/assets/js/app.js` (0 error).
+  - `php -l` pada 11 file PHP yang dibuat/diubah (`LINT_ERRORS=0`).
+  - Smoke test CLI `HijriCalendar::seasonForDate()` & `isServiceAllowed()` (menangkap dan memperbaiki bug `IntlCalendar::set()` yang sempat menginterpretasikan tanggal Masehi sebagai Hijriah; setelah perbaikan ke `setTime()`, seluruh 21 tanggal batas 2025–2028 dan uji silang `Intl.DateTimeFormat` di Node cocok tepat hari).
+- Catatan: PHPUnit belum dapat dijalankan secara lokal karena `vendor/` masih `--no-dev`.
+
+## 2026-12-29 — Pemindahan penetapan Regional ke Master Data Regional & pemulihan tombol Internal/Eksternal
+
+- **Penetapan MPZ per Regional dipindah ke `Master Data → Data Regional` (`app/Config/Routes.php`, `app/Controllers/RegionController.php`, `app/Views/master/regions.php`):**
+  - Menambahkan route `POST master/regional/(:num)/mpz` (`RegionController::syncUnits()`, filter `permission:regions.manage`) dan helper transaksional `syncRegionUnits()` yang memperbarui `mpz_units.region_id` serta riwayat `region_memberships` secara atomik + mencatat audit `REGION_UNITS_SYNC`.
+  - Menambahkan tombol **`Kelola MPZ`** (dan pill jumlah **`Unit MPZ`** yang bisa diklik) pada setiap baris regional untuk membuka dialog checklist **`Kelola MPZ — <Nama Regional>`** lengkap dengan pencarian cepat, counter pilihan, serta penanda unit yang berpindah dari regional lain. Form **Tambah Regional** juga mendukung pilihan awal `unit_ids[]` opsional.
+- **Form `Tambah / Edit Data MPZ`, `Jadikan Mitra`, & `Antrean Onboarding` (`app/Views/mpz/mitra_fields.php`, `app/Views/schools/index.php`, `app/Views/onboarding/index.php`, `public/assets/js/app.js`):**
+  - Menghapus dropdown **`Regional`** dari `Tambah / Edit Data MPZ` (`mitra_fields.php`), dialog **`Jadikan Mitra`** (`schools/index.php`), dan persetujuan **`Antrean Onboarding`** (`onboarding/index.php`). Saat edit unit MPZ, nilai `region_id` yang sudah ada tetap dipertahankan utuh.
+  - Mengembalikan tampilan tombol **`Afiliasi: Internal / Eksternal`** dan **`Status Internal: Mitra / Cabang`** (`.mpz-seg-radio`) yang tetap terhubung dinamis ke tabel `channels` lewat input hidden `channel_id` (dan menampilkan panel tombol `Kanal Eksternal` otomatis bila terdapat lebih dari 1 kanal eksternal aktif; kategori `Yayasan` & `Komunitas` tetap otomatis `Eksternal`).
+  - Menambahkan pencarian & counter klien untuk `[data-region-units-form]` di `public/assets/js/app.js` serta menyinkronkan versi aset `tailwind.css?v=4.12`, `app.js?v=9.14`, `data-asset-ver`/`APP_ASSET_VERSION = '4.12-9.14-4-3'` (`layouts/{app,auth}.php`, `errors/html/error_403.php`, `public/assets/js/app.js`).
+- **Pengujian:** menambahkan `testAssignMpzUnitsFromMasterRegionalAndMpzFormOmitsRegional()` pada `tests/feature/CoreMasterCrudTest.php`.
+- Verifikasi:
+  - `npm run build:css` (0 error).
+  - `node --check public/assets/js/app.js` (0 error).
+  - `php -l` pada 10 file PHP diubah (`LINT_ERRORS=0`).
+  - `php spark routes | Select-String 'master/regional'` (memastikan `POST master/regional/([0-9]+)/mpz` aktif dengan filter `permission:regions.manage`).
+- Catatan: PHPUnit belum dapat dijalankan karena `vendor/` lokal masih `--no-dev`.
+
+## 2026-12-29 — Penyederhanaan Master Data Kategori MPZ & 4 kategori default
+
+- **Migrasi & Seeder (`app/Database/Migrations/2026-12-29-000024_SimplifyMpzCategoriesToFourDefaults.php`, `app/Database/Seeds/CoreSeeder.php`):**
+  - Menstandarkan isi awal `mpz_categories` menjadi 4 kategori: **`Yayasan`** (`YAYASAN`), **`Sekolah`** (`SEKOLAH`), **`Komunitas`** (`KOMUNITAS`), dan **`Masjid`** (`MASJID`).
+  - Memetakan ulang FK `mpz_units.category_id` dan `onboarding_requests.proposed_category_id` dari 7 kode lama (`TKIA`/`SDIA`/`SMPIA`/`SMAIA` → `SEKOLAH`, `LEMBAGA_SOSIAL`/`KORPORASI` → `YAYASAN`, `MAJELIS_TAKLIM` → `MASJID`) sebelum menghapus baris lama yang sudah tidak terpakai.
+- **CRUD & UI Kategori MPZ disederhanakan (`app/Controllers/MpzCategoryController.php`, `app/Views/master/categories.php`, `app/Views/mpz/category_options.php`, `app/Controllers/InternalSchoolController.php`):**
+  - Form Tambah/Edit di `/master/kategori` kini hanya meminta **Nama Kategori \*** dan **Deskripsi (Opsional)**; `code`, `entity_group`, `default_leader_title`, dan `sort_order` dibuat otomatis di server bila tidak dikirim (tetap mendukung payload penuh untuk kompatibilitas).
+  - Halaman `/master/kategori` disederhanakan tanpa 3 kartu KPI dan tanpa filter `Kelompok Entitas`: kolom `No`, `Nama Kategori`, `Unit MPZ`, `Status`, `Aksi` (`Edit`, `Aktifkan/Nonaktifkan`, `Hapus`).
+  - Dropdown kategori (`app/Views/mpz/category_options.php`) menjadi daftar datar bersih menampilkan nama kategori saja tanpa `<optgroup>` maupun kode berulang.
+  - `InternalSchoolController::createUnitFromSchool()` memilih `SEKOLAH` langsung sebagai kategori default unit sekolah.
+- **Pengujian:** memperbarui referensi kategori `'SDIA'` → `'SEKOLAH'` di `tests/feature/{CoreMasterCrudTest,InternalSchoolTest,MpzCrudAndPicLoginTest}.php` serta menambahkan uji CRUD sederhana (`name` saja) dan jumlah default 4 kategori.
+- Verifikasi:
+  - `php spark migrate` (sukses menjalankan `2026-12-29-000024_SimplifyMpzCategoriesToFourDefaults`).
+  - `php spark db:table mpz_categories` & `mpz_units` (terkonfirmasi 4 baris kategori dan unit sekolah lama sudah ter-remap ke `SEKOLAH`).
+  - `npm run build:css` (0 error).
+  - `php -l` pada seluruh file PHP yang dibuat/diubah (`LINT_ERRORS=0`).
+- Catatan: PHPUnit belum dapat dijalankan karena `vendor/` lokal masih `--no-dev`.
+
+## 2026-12-29 — Konsolidasi keterhubungan Master Data & pembersihan fitur tidak terpakai
+
+- **Form `Tambah / Edit Data MPZ`, `Data Sekolah`, & `Antrean Onboarding` 100% dinamis dari DB:**
+  - `app/Views/mpz/mitra_fields.php`, `app/Views/mpz/{form,quick_dialog,index}.php`, `app/Controllers/MpzUnitController.php`, `public/assets/js/app.js`: menghapus 4 kartu *hardcoded* Kategori MPZ serta tombol 2+2 statis `affiliation_type`/`internal_type`, menggantinya dengan dropdown searchable Tom Select langsung dari `mpz_categories`, `channels` (`Internal`/`Eksternal`), dan `regions` (auto-suggest unik dari Provinsi), ditambah pemilih opsional **Ambil dari Master Data Sekolah** (auto-fill data + menautkan `internal_schools.mpz_unit_id` saat simpan).
+  - `app/Views/mpz/index.php`: menaikkan filter **Regional** & **Kanal** ke bar filter utama (memindahkan `Akun PIC` & `Provinsi` ke `<details>`), menampilkan `channels.name` + `regions.name` pada kolom **KANAL & REGIONAL**, serta menyertakan `data-channel-id` pada tombol Quick Edit.
+  - `app/Controllers/InternalSchoolController.php`, `app/Views/schools/index.php`: dialog *Jadikan Mitra* (tunggal & massal) kini memilih **`channel_id`** dinamis dari Master Data Kanal dan menyertakan penyesuaian **Regional** opsional.
+  - `app/Controllers/OnboardingController.php`, `app/Views/onboarding/index.php`: persetujuan onboarding unit baru kini menetapkan **`channel_id`** & **`region_id`** dinamis dari Master Data.
+- **Upgrade `Akad / Layanan` & keterhubungan Campaign di transaksi:**
+  - `app/Libraries/CollectionPolicy.php`: menambah `itemsGrouped()` per pilar akad (`Zakat`, `Infak`, `Wakaf`, `Kemanusiaan`, `Qurban`).
+  - `app/Controllers/AkadController.php`, `app/Views/master/akad.php`: menggabungkan toggle **Status Layanan Aktif** (`ZISWAF`, `Amaliyah Ramadan`, `Amaliyah Qurban`) di tab `Jenis Akad` dan memindahkan **Katalog Qurban** sebagai tab ke-2 (`?tab=qurban`); `GET /program/katalog-qurban` diarahkan ke `/master/akad?tab=qurban`.
+  - `app/Controllers/DepositController.php`, `app/Views/collections/_form_fields.php`, `public/assets/js/collections.js`: mengelompokkan dropdown **Jenis Akad** per pilar (`<optgroup>`), menyelaraskan otomatis layanan & prasetel akad utama saat memilih **Campaign**, serta menghapus listener usang `#agreement-filter` / `[data-rate]`.
+- **Maps & perampingan modul/kode usang (tanpa `DROP TABLE`):**
+  - `app/Controllers/MapsController.php`, `app/Views/maps/index.php`: menambah filter **Regional** (`region_id`) & badge regional pada daftar titik lokasi.
+  - Menghapus 15 file tidak terpakai: `app/Controllers/{ProgramController,ProgramSettingsController}.php`, `app/Views/collections/{agreements,services,catalog}.php`, `app/Views/master/{program,services,periods,akads}.php`, `app/Models/{PeriodModel,AkadRuleModel,MpzFoundationModel,MpzGroupModel,MpzGroupMemberModel}.php`, dan file rusak `app/Database/Seeds/CoreSeeder.php.php`.
+  - Menghapus referensi `MpzFoundationModel` & `MpzGroupMemberModel` dari controller aktif (menggunakan query builder `$db->tableExists('mpz_group_members')` pada soft delete unit).
+  - Membersihkan route usang & duplikat `master/akad/(:num)/update` di `app/Config/Routes.php`, merampingkan sidebar `app/Controllers/BaseController.php`, mengganti pemeriksaan `programs.read` di `app/Controllers/DashboardController.php`, menghapus baris duplikat `program` di `app/Libraries/PermissionCatalog.php`, dan menyinkronkan versi aset `tailwind.css?v=4.11`, `app.js?v=9.13`, `collections.js?v=4`, `data-asset-ver`/`APP_ASSET_VERSION = '4.11-9.13-4-3'` (`layouts/{app,auth}.php`, `errors/html/error_403.php`, `public/assets/js/app.js`).
+- **Pengujian:** memperbarui `tests/feature/{CoreSystemTest,MpzCrudAndPicLoginTest,CollectionsTest,HtmxUxTest,RbacAndRegionalCoordinatorTest,CoreMasterCrudTest}.php` (menghapus referensi model/route lama dan menambah uji keterhubungan dinamis + 404 route usang).
+- Verifikasi:
+  - `npm run build:css` (`≈ tailwindcss v4.3.5`, `561ms`).
+  - `node --check public/assets/js/app.js` & `node --check public/assets/js/collections.js` (0 error).
+  - `php -l` pada 29 file PHP diubah (`LINT_ERRORS=0`).
+  - `php spark routes` (exit 0; seluruh route aktif berfilter `csrf`, `auth`, `permission:*`; tanpa duplikat `master/akad/(:num)/update` atau controller usang).
+  - Pemeriksaan referensi mati across `app/` & `tests/`: tersisa hanya 2 assertion `404` yang disengaja di `tests/feature/CoreMasterCrudTest.php`.
+- Catatan: **`vendor/phpunit/phpunit/phpunit` tidak tersedia** (`PHPUNIT_EXISTS=False` karena `vendor/` lokal terpasang `--no-dev` untuk deployment cPanel), sehingga PHPUnit belum dapat dijalankan sampai dev dependencies dipasang kembali.
+
+## 2026-12-29 — Urutan grup sidebar (`Operasional MPZ` → `Master Data` → `Tata Kelola Akses`)
+
+- Memindahkan grup **`Master Data`** di `app/Controllers/BaseController.php` agar berada di bawah **`Operasional MPZ`** dan di atas **`Tata Kelola Akses`**.
+- Verifikasi: `php -l app/Controllers/BaseController.php` (0 error).
+
+## 2026-12-29 — Core System SIMZIS (Master Data CRUD, Data Rules, Relasi Regional/Kanal/Akad/Campaign)
+
+- **Skema & Seeder (`app/Database/Migrations/2026-12-29-000022_CreateCoreMasterTables.php`, `2026-12-29-000023_AlignCoreRolesAndRules.php`, `app/Database/Seeds/CoreSeeder.php`, `app/Models/{ChannelModel,AkadItemModel,CampaignModel,MpzUnitModel,InternalSchoolModel,RoleModel}.php`)**:
+  - Menambah tabel master **`channels`** (`Internal — Mitra`, `Internal — Cabang`, `Eksternal`), **`akad_items`** (11 akad di bawah 5 pilar: `Zakat`, `Infak`, `Wakaf`, `Kemanusiaan`, `Qurban` lengkap dengan `default_laz_bps`), dan **`campaigns`** (`code`, `name`, `akad_group`, `akad_item_id`, `service_code`, `target_amount_rp`, `starts_at`, `ends_at`, `status`).
+  - Menambah relasi FK nullable: `mpz_units.channel_id` (backfill otomatis dari `affiliation_type`/`internal_type`), `internal_schools.region_id` (backfill otomatis bila provinsi cocok unik), `deposits.campaign_id`, dan `deposit_lines.akad_item_id` (backfill otomatis dari `item_code`).
+  - Menambah kolom `roles.scope_mode` (`GLOBAL` | `REGIONAL` | `UNIT`), menyelaraskan label 4 role inti (`Superadmin`, `Koordinator Pusat`, `Koordinator Regional`, `User MPZ`), dan menyegarkan `permissions_json` (`regions.*`, `channels.*`, `categories.*`, `akad.*`, `campaigns.*`, `rules.*`).
+- **RBAC, Data Rules & Penugasan Regional (`app/Libraries/{PermissionCatalog,AuthService}.php`, `app/Controllers/{RoleRulesController,UserAccessController}.php`, `app/Views/access/{rules,users}.php`, `public/assets/js/app.js`)**:
+  - Membuat modul **`Data Rules`** (`/akses/rules`, khusus `Superadmin`): edit matriks izin 4 role inti (`super_admin` terkunci anti-lockout), tambah/edit/toggle/hapus custom rule dengan batas `scope_mode` ketat, dan opsi reset override pengguna.
+  - Memperbarui **`Data Pengguna`** (`/akses/pengguna`): `Koordinator Regional` (dan custom role ber-scope `REGIONAL`) kini memilih **Regional Binaan** (`scope_type = 'REGION'`, `scope_region_id`) sehingga MPZ baru di regional tersebut otomatis masuk cakupannya; tetap mempertahankan fallback pemilihan unit manual opsional. `roleDefaultModes` kini membaca default langsung dari tabel `roles`.
+- **Master Data CRUD (`app/Controllers/{RegionController,ChannelController,MpzCategoryController,AkadController,CampaignController,InternalSchoolController}.php`, `app/Views/master/{regions,channels,categories,akad,campaigns}.php`, `app/Views/schools/index.php`)**:
+  - CRUD lengkap + audit log + *delete guard* untuk **Data Regional**, **Data Kanal**, **Data Kategori MPZ** (mendukung HTMX inline option), **Data Akad / Layanan**, dan **Data Campaign** (dengan progress realisasi terverifikasi vs target).
+  - Melengkapi **Data Sekolah** dengan Tambah, Edit, Hapus, relasi `region_id`, dan pewarisan `region_id` saat aksi *Jadikan Mitra MPZ*.
+- **Integrasi Data MPZ, Transaksi, Sidebar & Dashboard (`app/Controllers/{MpzUnitController,DepositController,DashboardController,BaseController}.php`, `app/Libraries/{CollectionPolicy,DepositService}.php`, `app/Views/mpz/{mitra_fields,form,quick_dialog,index,show}.php`, `app/Views/collections/{_form_fields,history,detail}.php`, `app/Views/dashboard/index.php`, `app/Config/Routes.php`)**:
+  - Menampilkan pemilih **Regional** di form/edit MPZ, filter **Regional & Kanal** di `/mpz` dan `/beranda`, serta kolom **Regional & Kanal** pada detail & ekspor CSV MPZ.
+  - `CollectionPolicy::items()` dan `defaultBps()` membaca dinamis dari tabel `akad_items` aktif (fallback aman bila belum tersedia); `DepositService` menyimpan `campaign_id` dan `akad_item_id`.
+  - Menata ulang sidebar menjadi 4 grup (`Utama`, `Master Data`, `Operasional MPZ`, `Tata Kelola Akses`).
+  - Sinkronisasi aset `tailwind.css?v=4.10`, `app.js?v=9.12`, `data-asset-ver` / `APP_ASSET_VERSION = '4.10-9.12-3-3'` (`layouts/{app,auth}.php`, `public/assets/js/app.js`).
+- **Pengujian baru**: `tests/feature/CoreMasterCrudTest.php`.
+- Verifikasi:
+  - `npm run build:css` (`≈ tailwindcss v4.3.5`, `695ms`).
+  - `node --check public/assets/js/app.js` (0 error).
+  - `php spark migrate` (`CreateCoreMasterTables` & `AlignCoreRolesAndRules` sukses).
+  - `php spark db:seed CoreSeeder` (sukses idempoten).
+  - `php -l` pada **46 file PHP** (`Lint errors: 0`).
+  - `php spark routes` (seluruh route `master/*`, `akses/rules`, dan `sekolah-al-azhar` terdaftar dengan filter `csrf`, `auth`, dan `permission:*`).
+- Catatan: **`vendor/` saat ini terpasang dengan `--no-dev`** (dibuat saat menyiapkan `vendor.zip` untuk cPanel), sehingga `vendor/phpunit/phpunit/phpunit` belum tersedia dan **PHPUnit belum dapat dijalankan** sampai dev dependencies dipasang kembali (`composer install`).
+
 ## 2026-12-28 — Panel `Kategori Keaktifan MPZ` (Loyal / Momentum / Prospek) & perbaikan label grafik Dashboard
 
 - **Segmentasi otomatis seluruh MPZ aktif (`app/Controllers/DashboardController.php`, `app/Views/dashboard/index.php`)**:

@@ -148,12 +148,16 @@ class RefundController extends BaseController
         $depIds         = array_column($deposits, 'id');
         $linesByDeposit = [];
         if ($depIds !== []) {
-            $rows = $db->table('deposit_lines')
-                ->whereIn('deposit_id', $depIds)
-                ->orderBy('id', 'ASC')
-                ->get()
-                ->getResultArray();
-            foreach ($rows as $ln) {
+            $q = $db->table('deposit_lines dl')
+                ->whereIn('dl.deposit_id', $depIds)
+                ->orderBy('dl.id', 'ASC');
+            if ($db->tableExists('campaigns') && $db->fieldExists('campaign_id', 'deposit_lines')) {
+                $q->select('dl.*, cp.name AS campaign_name')
+                    ->join('campaigns cp', 'cp.id = dl.campaign_id', 'left');
+            } else {
+                $q->select('dl.*');
+            }
+            foreach ($q->get()->getResultArray() as $ln) {
                 $linesByDeposit[(int) $ln['deposit_id']][] = $ln;
             }
         }
@@ -243,11 +247,16 @@ class RefundController extends BaseController
         $depIds         = array_column($deposits, 'id');
         $linesByDeposit = [];
         if ($depIds !== []) {
-            $rows = $db->table('deposit_lines')
-                ->whereIn('deposit_id', $depIds)
-                ->orderBy('id', 'ASC')
-                ->get()
-                ->getResultArray();
+            $q = $db->table('deposit_lines dl')
+                ->whereIn('dl.deposit_id', $depIds)
+                ->orderBy('dl.id', 'ASC');
+            if ($db->tableExists('campaigns') && $db->fieldExists('campaign_id', 'deposit_lines')) {
+                $q->select('dl.*, cp.name AS campaign_name')
+                    ->join('campaigns cp', 'cp.id = dl.campaign_id', 'left');
+            } else {
+                $q->select('dl.*');
+            }
+            $rows = $q->get()->getResultArray();
             foreach ($rows as $ln) {
                 $linesByDeposit[(int) $ln['deposit_id']][] = $ln;
             }

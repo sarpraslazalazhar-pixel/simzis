@@ -226,10 +226,17 @@ if (! in_array($initialTab, ['profil', 'pic', 'rekening', 'riwayat'], true) || (
                             <dd class="font-medium text-midnight"><?= esc($unit['category_name']) ?></dd>
                         </div>
                         <div class="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[11rem_1fr]">
-                            <dt class="font-medium text-slate-600">Afiliasi</dt>
-                            <dd>
+                            <dt class="font-medium text-slate-600">Kanal &amp; Afiliasi</dt>
+                            <dd class="flex flex-wrap items-center gap-1.5">
                                 <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold <?= $affBadgeTw ?>"><?= esc(mpz_affiliation_label($affType, $intType)) ?></span>
+                                <?php if (! empty($unit['channel_name'])): ?>
+                                    <span class="text-xs font-medium text-slate-600"><?= esc($unit['channel_name']) ?></span>
+                                <?php endif; ?>
                             </dd>
+                        </div>
+                        <div class="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[11rem_1fr]">
+                            <dt class="font-medium text-slate-600">Regional</dt>
+                            <dd class="font-medium text-midnight"><?= esc(! empty($unit['region_name']) ? $unit['region_name'] : 'Belum ditetapkan') ?></dd>
                         </div>
                         <div class="grid grid-cols-1 gap-1 py-2.5 sm:grid-cols-[11rem_1fr]">
                             <dt class="font-medium text-slate-600">Alamat</dt>

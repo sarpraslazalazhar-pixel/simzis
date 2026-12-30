@@ -40,7 +40,10 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->get('maps', 'MapsController::index', ['filter' => 'permission:maps.read']);
 
     $routes->get('sekolah-al-azhar', 'InternalSchoolController::index', ['filter' => 'permission:schools.read']);
+    $routes->post('sekolah-al-azhar', 'InternalSchoolController::store', ['filter' => 'permission:schools.manage']);
     $routes->post('sekolah-al-azhar/jadikan-mitra-massal', 'InternalSchoolController::partnerBulk', ['filter' => 'permission:schools.manage']);
+    $routes->post('sekolah-al-azhar/(:num)/update', 'InternalSchoolController::update/$1', ['filter' => 'permission:schools.manage']);
+    $routes->post('sekolah-al-azhar/(:num)/hapus', 'InternalSchoolController::delete/$1', ['filter' => 'permission:schools.manage']);
     $routes->post('sekolah-al-azhar/(:num)/jadikan-mitra', 'InternalSchoolController::partner/$1', ['filter' => 'permission:schools.manage']);
     $routes->post('sekolah-al-azhar/(:num)/lepas-tautan', 'InternalSchoolController::unlink/$1', ['filter' => 'permission:schools.manage']);
 
@@ -63,33 +66,61 @@ $routes->group('', ['filter' => 'auth'], static function (RouteCollection $route
     $routes->get('pengembalian-dana/batch/(:num)', 'RefundController::batchDetail/$1', ['filter' => 'permission:refunds.read,collections.read']);
     $routes->get('pengembalian-dana/batch/(:num)/bukti', 'RefundController::proof/$1', ['filter' => 'permission:refunds.read,collections.read']);
 
-    $routes->get('program', 'ProgramController::index', ['filter' => 'permission:programs.read']);
-    $routes->get('program/layanan', 'ProgramController::showProgram/ziswaf', ['filter' => 'permission:programs.read']);
-    $routes->get('program/perjanjian', 'ProgramSettingsController::agreements', ['filter' => 'permission:programs.read']);
-    $routes->post('program/perjanjian', 'ProgramSettingsController::saveAgreement', ['filter' => 'permission:programs.manage']);
-    $routes->get('program/katalog-qurban', 'ProgramSettingsController::catalog', ['filter' => 'permission:programs.read']);
-    $routes->post('program/katalog-qurban', 'ProgramSettingsController::saveItem', ['filter' => 'permission:programs.manage']);
-    $routes->post('program/katalog-qurban/(:num)', 'ProgramSettingsController::saveItem/$1', ['filter' => 'permission:programs.manage']);
-    $routes->get('program/(:segment)', 'ProgramController::showProgram/$1', ['filter' => 'permission:programs.read']);
+    $routes->get('program/katalog-qurban', 'AkadController::catalogRedirect', ['filter' => 'permission:akad.read']);
 
-    $routes->get('master/layanan', 'ProgramController::services', ['filter' => 'permission:programs.read']);
-    $routes->post('master/layanan', 'ProgramController::storeService', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/layanan/(:num)/update', 'ProgramController::updateService/$1', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/layanan/(:num)/toggle', 'ProgramController::toggleService/$1', ['filter' => 'permission:programs.manage']);
+    $routes->get('master/regional', 'RegionController::index', ['filter' => 'permission:regions.read']);
+    $routes->post('master/regional', 'RegionController::store', ['filter' => 'permission:regions.manage']);
+    $routes->post('master/regional/(:num)/update', 'RegionController::update/$1', ['filter' => 'permission:regions.manage']);
+    $routes->post('master/regional/(:num)/mpz', 'RegionController::syncUnits/$1', ['filter' => 'permission:regions.manage']);
+    $routes->post('master/regional/(:num)/toggle', 'RegionController::toggle/$1', ['filter' => 'permission:regions.manage']);
+    $routes->post('master/regional/(:num)/hapus', 'RegionController::delete/$1', ['filter' => 'permission:regions.manage']);
 
-    $routes->get('master/periode', 'ProgramController::periods', ['filter' => 'permission:programs.read']);
-    $routes->post('master/periode', 'ProgramController::storePeriod', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/periode/(:num)/update', 'ProgramController::updatePeriod/$1', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/periode/(:num)/status', 'ProgramController::updatePeriodStatus/$1', ['filter' => 'permission:programs.manage,programs.approve']);
+    $routes->get('master/kanal', 'ChannelController::index', ['filter' => 'permission:channels.read']);
+    $routes->post('master/kanal', 'ChannelController::store', ['filter' => 'permission:channels.manage']);
+    $routes->post('master/kanal/(:num)/update', 'ChannelController::update/$1', ['filter' => 'permission:channels.manage']);
+    $routes->post('master/kanal/(:num)/toggle', 'ChannelController::toggle/$1', ['filter' => 'permission:channels.manage']);
+    $routes->post('master/kanal/(:num)/hapus', 'ChannelController::delete/$1', ['filter' => 'permission:channels.manage']);
 
-    $routes->get('master/periode/(:num)/akad', 'ProgramController::akads/$1', ['filter' => 'permission:programs.read']);
-    $routes->post('master/periode/(:num)/akad', 'ProgramController::storeAkad/$1', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/akad/(:num)/update', 'ProgramController::updateAkad/$1', ['filter' => 'permission:programs.manage']);
-    $routes->post('master/akad/(:num)/status', 'ProgramController::updateAkadStatus/$1', ['filter' => 'permission:programs.approve,programs.manage']);
+    $routes->get('master/kategori', 'MpzCategoryController::index', ['filter' => 'permission:categories.read']);
+    $routes->post('master/kategori', 'MpzCategoryController::store', ['filter' => 'permission:categories.manage']);
+    $routes->post('master/kategori/(:num)/update', 'MpzCategoryController::update/$1', ['filter' => 'permission:categories.manage']);
+    $routes->post('master/kategori/(:num)/toggle', 'MpzCategoryController::toggle/$1', ['filter' => 'permission:categories.manage']);
+    $routes->post('master/kategori/(:num)/hapus', 'MpzCategoryController::delete/$1', ['filter' => 'permission:categories.manage']);
+
+    $routes->get('master/layanan', 'ServiceController::index', ['filter' => 'permission:services.read']);
+    $routes->post('master/layanan', 'ServiceController::store', ['filter' => 'permission:services.manage']);
+    $routes->post('master/layanan/(:num)/update', 'ServiceController::update/$1', ['filter' => 'permission:services.manage']);
+    $routes->post('master/layanan/(:num)/akad', 'ServiceController::syncAkads/$1', ['filter' => 'permission:services.manage']);
+    $routes->post('master/layanan/(:num)/toggle', 'ServiceController::toggle/$1', ['filter' => 'permission:services.manage']);
+    $routes->post('master/layanan/(:num)/hapus', 'ServiceController::delete/$1', ['filter' => 'permission:services.manage']);
+
+    $routes->get('master/akad', 'AkadController::index', ['filter' => 'permission:akad.read']);
+    $routes->post('master/akad', 'AkadController::store', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/layanan/(:num)/toggle', 'AkadController::toggleService/$1', ['filter' => 'permission:services.manage,akad.manage']);
+    $routes->post('master/akad/katalog-qurban', 'AkadController::saveCatalogItem', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/katalog-qurban/(:num)', 'AkadController::saveCatalogItem/$1', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/hijri', 'AkadController::saveHijriOverride', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/hijri/(:num)/hapus', 'AkadController::deleteHijriOverride/$1', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/(:num)/update', 'AkadController::update/$1', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/(:num)/toggle', 'AkadController::toggle/$1', ['filter' => 'permission:akad.manage']);
+    $routes->post('master/akad/(:num)/hapus', 'AkadController::delete/$1', ['filter' => 'permission:akad.manage']);
+
+    $routes->get('master/campaign', 'CampaignController::index', ['filter' => 'permission:campaigns.read']);
+    $routes->post('master/campaign', 'CampaignController::store', ['filter' => 'permission:campaigns.manage']);
+    $routes->post('master/campaign/sinkronkan', 'CampaignController::syncPortal', ['filter' => 'permission:campaigns.manage']);
+    $routes->post('master/campaign/(:num)/update', 'CampaignController::update/$1', ['filter' => 'permission:campaigns.manage']);
+    $routes->post('master/campaign/(:num)/status', 'CampaignController::updateStatus/$1', ['filter' => 'permission:campaigns.manage']);
+    $routes->post('master/campaign/(:num)/hapus', 'CampaignController::delete/$1', ['filter' => 'permission:campaigns.manage']);
 
     $routes->get('akses/onboarding', 'OnboardingController::index', ['filter' => 'permission:onboarding.review']);
     $routes->post('akses/onboarding/pengaturan', 'OnboardingController::togglePublicForm', ['filter' => 'permission:onboarding.review']);
     $routes->post('akses/onboarding/(:num)/putusan', 'OnboardingController::decide/$1', ['filter' => 'permission:onboarding.review']);
+
+    $routes->get('akses/rules', 'RoleRulesController::index', ['filter' => 'permission:rules.manage']);
+    $routes->post('akses/rules', 'RoleRulesController::store', ['filter' => 'permission:rules.manage']);
+    $routes->post('akses/rules/(:num)/update', 'RoleRulesController::update/$1', ['filter' => 'permission:rules.manage']);
+    $routes->post('akses/rules/(:num)/toggle', 'RoleRulesController::toggle/$1', ['filter' => 'permission:rules.manage']);
+    $routes->post('akses/rules/(:num)/hapus', 'RoleRulesController::delete/$1', ['filter' => 'permission:rules.manage']);
 
     $routes->get('akses/pengguna', 'UserAccessController::users', ['filter' => 'permission:users.manage,mpz_users.manage']);
     $routes->post('akses/pengguna', 'UserAccessController::storeUser', ['filter' => 'permission:users.manage,mpz_users.manage']);

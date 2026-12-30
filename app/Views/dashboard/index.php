@@ -42,10 +42,12 @@ $a = array_merge([
     'recent_deposits'     => [],
 ], is_array($analytics ?? null) ? $analytics : []);
 
-$filters     = array_merge(['year' => '', 'service' => '', 'category_id' => '', 'from' => '', 'until' => ''], is_array($dashFilters ?? null) ? $dashFilters : []);
+$filters     = array_merge(['year' => '', 'service' => '', 'category_id' => '', 'region_id' => '', 'channel_id' => '', 'from' => '', 'until' => ''], is_array($dashFilters ?? null) ? $dashFilters : []);
 $years       = $filterYears ?? [(int) date('Y')];
 $categories  = $filterCategories ?? [];
-$hasFilter   = ($filters['year'] !== '' || $filters['service'] !== '' || $filters['category_id'] !== '' || $filters['from'] !== '' || $filters['until'] !== '');
+$regionsFlt  = $filterRegions ?? [];
+$channelsFlt = $filterChannels ?? [];
+$hasFilter   = ($filters['year'] !== '' || $filters['service'] !== '' || $filters['category_id'] !== '' || $filters['region_id'] !== '' || $filters['channel_id'] !== '' || $filters['from'] !== '' || $filters['until'] !== '');
 
 $fmtRp  = static fn (int $v): string => 'Rp ' . number_format($v, 0, ',', '.');
 $fmtPct = static fn (float $v): string => number_format($v, 1, ',', '.') . '%';
@@ -55,6 +57,18 @@ $svcColors = [
     'RAMADAN' => ['dot' => 'bg-[#0f1b35]', 'bar' => 'bg-[#0f1b35]'],
     'QURBAN'  => ['dot' => 'bg-[#0f766e]', 'bar' => 'bg-[#0f766e]'],
 ];
+$svcExtraColors = [
+    ['dot' => 'bg-[#7c3aed]', 'bar' => 'bg-[#7c3aed]'],
+    ['dot' => 'bg-[#d97706]', 'bar' => 'bg-[#d97706]'],
+    ['dot' => 'bg-[#e11d48]', 'bar' => 'bg-[#e11d48]'],
+    ['dot' => 'bg-[#0284c7]', 'bar' => 'bg-[#0284c7]'],
+    ['dot' => 'bg-[#059669]', 'bar' => 'bg-[#059669]'],
+    ['dot' => 'bg-[#4f46e5]', 'bar' => 'bg-[#4f46e5]'],
+];
+$svcColorFor = static function (string $code, int $idx) use ($svcColors, $svcExtraColors): array {
+    return $svcColors[$code] ?? $svcExtraColors[$idx % count($svcExtraColors)];
+};
+$filterServicesList = is_array($filterServices ?? null) ? $filterServices : Policy::serviceLabels(false);
 
 $selectTw = 'h-10 w-full rounded-[10px] border border-slate-200 bg-white pl-3 pr-8 text-xs font-semibold text-midnight hover:border-slate-300 focus:border-royal-blue focus:outline-none focus:ring-2 focus:ring-royal-blue/15 transition-colors';
 $dateTw   = 'h-10 w-full rounded-[10px] border border-slate-200 bg-slate-50 px-2.5 text-xs font-medium text-midnight focus:border-royal-blue focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal-blue/15 transition-colors';
@@ -65,8 +79,8 @@ $headingText = match (true) {
     default      => 'Dashboard Overview',
 };
 $subText = match (true) {
-    $isPicView   => 'Selamat datang, ' . ($currentUser['full_name'] ?? 'PIC MPZ') . ' — ringkasan penghimpunan dan pengembalian dana unit Anda.',
-    $isKoordView => 'Pemantauan read-only penghimpunan dan MPZ binaan untuk ' . ($currentUser['full_name'] ?? 'Koordinator') . '.',
+    $isPicView   => 'Selamat datang, ' . ($currentUser['full_name'] ?? 'User MPZ') . ' — ringkasan penghimpunan dan pengembalian dana unit Anda.',
+    $isKoordView => 'Pemantauan read-only ' . (! empty($coordinatorRegions) ? 'Regional ' . implode(', ', array_column($coordinatorRegions, 'name')) : 'MPZ binaan') . ' untuk ' . ($currentUser['full_name'] ?? 'Koordinator') . '.',
     default      => 'Monitoring penghimpunan, dana dikelola LAZ, dan pengembalian dana secara real-time.',
 };
 $picTotalBanks = 0;
@@ -134,6 +148,21 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
         </div>
     <?php endif; ?>
 
+    <?php if (! empty($isbatReminder) && is_array($isbatReminder)): ?>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-warn-bg px-4 py-3 text-sm text-warn-ink" role="status">
+            <div class="flex items-center gap-2.5">
+                <span class="ms-icon ms-icon-sm shrink-0" aria-hidden="true">calendar_month</span>
+                <span>
+                    <strong>Menjelang Sidang Isbat <?= esc($isbatReminder['label']) ?></strong> (<?= esc($isbatReminder['timing_label']) ?>).
+                    Perkiraan MABIMS: <strong><?= esc(mpz_format_date($isbatReminder['expected_start'])) ?></strong> &mdash; konfirmasi tanggal resmi setelah pengumuman Kemenag RI.
+                </span>
+            </div>
+            <a href="<?= site_url('master/akad?tab=hijri') ?>" class="inline-flex min-h-9 items-center gap-1 rounded-[10px] bg-amber-600 px-3.5 text-xs font-semibold text-white hover:bg-amber-700">
+                <span>Konfirmasi Tanggal</span>
+            </a>
+        </div>
+    <?php endif; ?>
+
     <!-- Filter Bar -->
     <form method="get" action="<?= site_url('beranda') ?>" class="rounded-2xl border border-cool-gray bg-white p-3 sm:px-4">
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 <?= $isPicView ? 'lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto]' : 'lg:grid-cols-[minmax(0,0.75fr)_minmax(0,0.95fr)_minmax(0,0.95fr)_minmax(0,1.35fr)_auto]' ?> items-center">
@@ -150,7 +179,7 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
                 <label for="df_service" class="sr-only">Layanan</label>
                 <select id="df_service" name="service" class="<?= $selectTw ?>">
                     <option value="">Data Keseluruhan</option>
-                    <?php foreach (Policy::SERVICES as $code => $label): ?>
+                    <?php foreach ($filterServicesList as $code => $label): ?>
                         <option value="<?= esc($code) ?>" <?= $filters['service'] === $code ? 'selected' : '' ?>><?= esc($label) ?></option>
                     <?php endforeach; ?>
                 </select>
@@ -179,6 +208,32 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
                 </button>
             </div>
         </div>
+        <?php if (! $isPicView && (! $isKoordView && $regionsFlt !== [] || $channelsFlt !== [])): ?>
+            <div class="mt-2.5 grid grid-cols-1 gap-2.5 border-t border-cool-gray/60 pt-2.5 sm:grid-cols-2 lg:max-w-lg">
+                <?php if (! $isKoordView && $regionsFlt !== []): ?>
+                    <div>
+                        <label for="df_region" class="sr-only">Regional</label>
+                        <select id="df_region" name="region_id" class="<?= $selectTw ?>">
+                            <option value="">Semua Regional</option>
+                            <?php foreach ($regionsFlt as $rg): ?>
+                                <option value="<?= (int) $rg['id'] ?>" <?= $filters['region_id'] === (string) $rg['id'] ? 'selected' : '' ?>>Regional: <?= esc($rg['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endif; ?>
+                <?php if ($channelsFlt !== []): ?>
+                    <div>
+                        <label for="df_channel" class="sr-only">Kanal</label>
+                        <select id="df_channel" name="channel_id" class="<?= $selectTw ?>">
+                            <option value="">Semua Kanal</option>
+                            <?php foreach ($channelsFlt as $ch): ?>
+                                <option value="<?= (int) $ch['id'] ?>" <?= $filters['channel_id'] === (string) $ch['id'] ? 'selected' : '' ?>>Kanal: <?= esc($ch['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                <?php endif; ?>
+            </div>
+        <?php endif; ?>
     </form>
 
     <!-- Asymmetric Executive KPI Row -->
@@ -276,17 +331,17 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
 
             <!-- Stacked Mini Proportion Bar -->
             <div class="mt-3.5 flex h-2 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-                <?php foreach ($a['service_laz'] as $sl): ?>
+                <?php foreach ($a['service_laz'] as $slIdx => $sl): ?>
                     <?php if ((float) $sl['pct'] > 0): ?>
-                        <?php $barCls = $svcColors[$sl['code']]['bar'] ?? 'bg-royal-blue'; ?>
+                        <?php $barCls = $svcColorFor((string) $sl['code'], $slIdx)['bar']; ?>
                         <div class="h-full <?= $barCls ?>" style="width: <?= max(2, min(100, (float) $sl['pct'])) ?>%;"></div>
                     <?php endif; ?>
                 <?php endforeach; ?>
             </div>
 
             <div class="mt-4 flex-1 space-y-2.5 text-xs">
-                <?php foreach ($a['service_laz'] as $sl): ?>
-                    <?php $dotCls = $svcColors[$sl['code']]['dot'] ?? 'bg-royal-blue'; ?>
+                <?php foreach ($a['service_laz'] as $slIdx => $sl): ?>
+                    <?php $dotCls = $svcColorFor((string) $sl['code'], $slIdx)['dot']; ?>
                     <div class="flex items-center justify-between gap-2">
                         <span class="flex min-w-0 items-center gap-2 text-slate-600">
                             <span class="h-2 w-2 shrink-0 rounded-full <?= $dotCls ?>" aria-hidden="true"></span>
@@ -385,8 +440,8 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
             <?php else: ?>
                 <div id="dash-service-donut" class="mt-1 min-h-[230px] w-full" data-series="<?= esc(json_encode($a['service_totals'], JSON_INVALID_UTF8_SUBSTITUTE), 'attr') ?>"></div>
                 <ul class="mt-3 space-y-2 border-t border-cool-gray/70 pt-3 text-xs">
-                    <?php foreach ($a['service_totals'] as $st): ?>
-                        <?php $dotCls = $svcColors[$st['code']]['dot'] ?? 'bg-royal-blue'; ?>
+                    <?php foreach ($a['service_totals'] as $stIdx => $st): ?>
+                        <?php $dotCls = $svcColorFor((string) $st['code'], $stIdx)['dot']; ?>
                         <li class="flex items-center justify-between gap-2">
                             <span class="flex min-w-0 items-center gap-2 font-medium text-slate-700">
                                 <span class="h-2.5 w-2.5 shrink-0 rounded-full <?= $dotCls ?>" aria-hidden="true"></span>
@@ -479,7 +534,7 @@ $topUnitsPayload = array_map(static fn (array $tu): array => [
                         <?php foreach ($a['recent_deposits'] as $rd): ?>
                             <a href="<?= site_url('penghimpunan/' . (int) $rd['id']) ?>" class="flex items-center justify-between gap-3 py-2.5 transition-colors hover:bg-row-hover rounded-lg px-2 -mx-2">
                                 <div class="min-w-0">
-                                    <div class="text-sm font-semibold text-midnight"><?= esc(Policy::SERVICES[$rd['service_code']] ?? $rd['service_code']) ?></div>
+                                    <div class="text-sm font-semibold text-midnight"><?= esc(Policy::serviceLabel((string) $rd['service_code'])) ?></div>
                                     <div class="text-xs text-slate-500"><?= esc(mpz_format_date($rd['deposit_date'])) ?></div>
                                 </div>
                                 <div class="text-right shrink-0 space-y-1">

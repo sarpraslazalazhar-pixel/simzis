@@ -20,20 +20,32 @@ class MapsController extends BaseController
             $affiliation = '';
         }
         $province = trim((string) ($this->request->getGet('province') ?? ''));
+        $regionId = (int) ($this->request->getGet('region_id') ?? 0);
         $status   = strtoupper(trim((string) ($this->request->getGet('status') ?? '')));
         if (! in_array($status, ['ACTIVE', 'INACTIVE', 'DRAFT', 'SUSPENDED'], true)) {
             $status = '';
         }
 
-        $allowed = $this->auth->accessibleUnitIds('maps.read');
-        $db      = Database::connect();
-        $builder = $db->table('mpz_units u')
-            ->select('u.id, u.name, u.affiliation_type, u.internal_type, u.partnership_status, u.address, u.province, u.city, u.regency, u.district, u.subdistrict, u.postal_code, u.pic_name, u.phone, u.latitude, u.longitude, c.code AS category_code, c.name AS category_name, c.entity_group')
+        $allowed        = $this->auth->accessibleUnitIds('maps.read');
+        $allowedRegions = $this->auth->accessibleRegionIds('maps.read');
+        $db             = Database::connect();
+        $hasChanTbl     = $db->tableExists('channels');
+        $chanSelect     = $hasChanTbl ? ', ch.name AS channel_name' : '';
+        $builder        = $db->table('mpz_units u')
+            ->select("u.id, u.name, u.region_id, u.affiliation_type, u.internal_type, u.partnership_status, u.address, u.province, u.city, u.regency, u.district, u.subdistrict, u.postal_code, u.pic_name, u.phone, u.latitude, u.longitude, c.code AS category_code, c.name AS category_name, c.entity_group, rg.name AS region_name{$chanSelect}")
             ->join('mpz_categories c', 'c.id = u.category_id')
-            ->where('u.deleted_at', null);
+            ->join('regions rg', 'rg.id = u.region_id', 'left');
+        if ($hasChanTbl) {
+            $builder->join('channels ch', 'ch.id = u.channel_id', 'left');
+        }
+        $builder->where('u.deleted_at', null);
 
         if ($allowed !== null) {
             $builder->whereIn('u.id', $allowed ?: [0]);
+        }
+
+        if ($regionId > 0) {
+            $builder->where('u.region_id', $regionId);
         }
 
         if ($q !== '') {
@@ -126,6 +138,8 @@ class MapsController extends BaseController
                 'affiliation_type' => $affType,
                 'internal_type'    => $internalType,
                 'affiliation'      => mpz_affiliation_label($affType, $internalType),
+                'region_name'      => (string) ($row['region_name'] ?? ''),
+                'channel_name'     => (string) ($row['channel_name'] ?? ''),
                 'marker_key'       => $markerStyle['key'],
                 'pin_color'        => $markerStyle['pin_color'],
                 'badge_color'      => $markerStyle['badge_color'],
@@ -178,11 +192,18 @@ class MapsController extends BaseController
             $provinceGeo      = $this->findProvinceGeoJson($selectedProvCode, $province);
         }
 
+        $regionQuery = $db->table('regions')->where('status', 'ACTIVE')->orderBy('name', 'ASC');
+        if ($allowedRegions !== null) {
+            $regionQuery->whereIn('id', $allowedRegions ?: [0]);
+        }
+        $regions = $regionQuery->get()->getResultArray();
+
         return $this->renderView('maps/index', [
             'pageTitle'   => 'Maps Sebaran MPZ',
             'activeMenu'  => 'maps',
             'markers'     => $markers,
             'unmapped'    => $unmapped,
+            'regions'     => $regions,
             'provinces'   => mpz_indonesian_provinces(),
             'provinceGeo' => $provinceGeo,
             'stats'       => [
@@ -197,6 +218,7 @@ class MapsController extends BaseController
                 'q'              => $q,
                 'category_group' => $categoryGroup,
                 'affiliation'    => $affiliation,
+                'region_id'      => $regionId,
                 'province'       => $province,
                 'status'         => $status,
             ],

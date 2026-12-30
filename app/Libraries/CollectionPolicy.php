@@ -46,7 +46,123 @@ final class CollectionPolicy
             return 10000;
         }
 
-        return self::DEFAULT_BPS[strtoupper($itemCode)] ?? 0;
+        $code = strtoupper($itemCode);
+        $db   = db_connect();
+        if ($db->tableExists('akad_items')) {
+            $row = $db->table('akad_items')
+                ->select('default_laz_bps')
+                ->where('code', $code)
+                ->get(1)
+                ->getRowArray();
+            if ($row !== null) {
+                return (int) $row['default_laz_bps'];
+            }
+        }
+
+        return self::DEFAULT_BPS[$code] ?? 0;
+    }
+
+    public static function itemIdByCode(string $itemCode): ?int
+    {
+        $db = db_connect();
+        if (! $db->tableExists('akad_items')) {
+            return null;
+        }
+        $row = $db->table('akad_items')
+            ->select('id')
+            ->where('code', strtoupper($itemCode))
+            ->get(1)
+            ->getRowArray();
+
+        return $row !== null ? (int) $row['id'] : null;
+    }
+
+    /**
+     * All registered services from DB (ordered by sort_order, id), with static fallback.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function allServices(bool $activeOnly = false): array
+    {
+        $db = db_connect();
+        if ($db->tableExists('services')) {
+            $q = $db->table('services')->orderBy('sort_order', 'ASC')->orderBy('id', 'ASC');
+            if ($activeOnly) {
+                $q->where('is_active', 1);
+            }
+            $rows = $q->get()->getResultArray();
+            if ($rows !== [] || $activeOnly) {
+                return $rows;
+            }
+        }
+
+        $out = [];
+        $ord = 10;
+        foreach (self::SERVICES as $code => $name) {
+            $out[] = [
+                'id'           => 0,
+                'code'         => $code,
+                'name'         => $name,
+                'description'  => null,
+                'segment_type' => $code === 'ZISWAF' ? 'REGULAR' : 'MOMENTUM',
+                'is_system'    => 1,
+                'is_active'    => 1,
+                'sort_order'   => $ord,
+            ];
+            $ord += 10;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Dynamic code => name map of services from DB.
+     *
+     * @return array<string, string>
+     */
+    public static function serviceLabels(bool $activeOnly = false): array
+    {
+        $out = [];
+        foreach (self::allServices($activeOnly) as $svc) {
+            $code = strtoupper(trim((string) ($svc['code'] ?? '')));
+            if ($code !== '') {
+                $name = trim((string) ($svc['name'] ?? ''));
+                $out[$code] = $name !== '' ? $name : (self::SERVICES[$code] ?? $code);
+            }
+        }
+
+        return $out !== [] || $activeOnly ? $out : self::SERVICES;
+    }
+
+    public static function serviceLabel(string $code): string
+    {
+        $norm   = strtoupper(trim($code));
+        $labels = self::serviceLabels(false);
+
+        return $labels[$norm] ?? self::SERVICES[$norm] ?? $code;
+    }
+
+    /**
+     * Map service code => segment_type ('REGULAR' | 'MOMENTUM') for Dashboard Loyal/Momentum classification.
+     *
+     * @return array<string, string>
+     */
+    public static function serviceSegmentMap(): array
+    {
+        $out = [];
+        foreach (self::allServices(false) as $svc) {
+            $code = strtoupper(trim((string) ($svc['code'] ?? '')));
+            if ($code === '') {
+                continue;
+            }
+            $seg = strtoupper(trim((string) ($svc['segment_type'] ?? '')));
+            if (! in_array($seg, ['REGULAR', 'MOMENTUM'], true)) {
+                $seg = $code === 'ZISWAF' ? 'REGULAR' : 'MOMENTUM';
+            }
+            $out[$code] = $seg;
+        }
+
+        return $out;
     }
 
     /**
@@ -54,6 +170,60 @@ final class CollectionPolicy
      */
     public static function items(string $service): array
     {
+        $service   = strtoupper(trim($service));
+        $allLabels = self::serviceLabels(false);
+        if (! isset($allLabels[$service])) {
+            throw new InvalidArgumentException('Layanan tidak tersedia.');
+        }
+
+        $db = db_connect();
+        if ($db->tableExists('akad_items') && $db->tableExists('service_akad_items') && $db->tableExists('services')) {
+            $svcRow = $db->table('services')->select('id')->where('code', $service)->get(1)->getRowArray();
+            if ($svcRow !== null) {
+                $rows = $db->table('service_akad_items sai')
+                    ->select('ai.code, ai.name')
+                    ->join('akad_items ai', 'ai.id = sai.akad_item_id')
+                    ->where('sai.service_id', (int) $svcRow['id'])
+                    ->where('ai.is_active', 1)
+                    ->orderBy('ai.sort_order', 'ASC')
+                    ->orderBy('ai.name', 'ASC')
+                    ->get()
+                    ->getResultArray();
+                $out = [];
+                foreach ($rows as $r) {
+                    $out[(string) $r['code']] = (string) $r['name'];
+                }
+                if ($out !== [] || ! isset(self::SERVICES[$service])) {
+                    return $out;
+                }
+            }
+        }
+
+        if ($db->tableExists('akad_items')) {
+            $scopes = match ($service) {
+                'QURBAN'  => ['QURBAN'],
+                'RAMADAN' => ['ALL', 'RAMADAN'],
+                'ZISWAF'  => ['ALL', 'ZISWAF'],
+                default   => [$service],
+            };
+            $rows = $db->table('akad_items')
+                ->select('code, name')
+                ->where('is_active', 1)
+                ->whereIn('service_code', $scopes)
+                ->orderBy('sort_order', 'ASC')
+                ->orderBy('name', 'ASC')
+                ->get()
+                ->getResultArray();
+            if ($rows !== []) {
+                $out = [];
+                foreach ($rows as $r) {
+                    $out[(string) $r['code']] = (string) $r['name'];
+                }
+
+                return $out;
+            }
+        }
+
         $regular = [
             'ZAKAT_MAAL'      => 'Zakat Maal',
             'INFAQ'           => 'Infaq',
@@ -68,8 +238,105 @@ final class CollectionPolicy
             'ZISWAF'  => $regular,
             'RAMADAN' => ['ZAKAT_FITRAH' => 'Zakat Fitrah'] + $regular + ['FIDYAH' => 'Fidyah'],
             'QURBAN'  => self::ANIMALS,
-            default   => throw new InvalidArgumentException('Layanan tidak tersedia.'),
+            default   => [],
         };
+    }
+
+    /**
+     * @return list<array{group_code: string, group_label: string, items: list<array{code: string, name: string, default_laz_bps: int}>}>
+     */
+    public static function itemsGrouped(string $service): array
+    {
+        $service   = strtoupper(trim($service));
+        $allLabels = self::serviceLabels(false);
+        if (! isset($allLabels[$service])) {
+            throw new InvalidArgumentException('Layanan tidak tersedia.');
+        }
+
+        $groupLabels = [
+            'ZAKAT'       => 'Zakat',
+            'INFAK'       => 'Infak',
+            'WAKAF'       => 'Wakaf',
+            'KEMANUSIAAN' => 'Kemanusiaan',
+            'QURBAN'      => 'Qurban',
+        ];
+
+        $db   = db_connect();
+        $rows = [];
+        if ($db->tableExists('akad_items') && $db->tableExists('service_akad_items') && $db->tableExists('services')) {
+            $svcRow = $db->table('services')->select('id')->where('code', $service)->get(1)->getRowArray();
+            if ($svcRow !== null) {
+                $rows = $db->table('service_akad_items sai')
+                    ->select('ai.code, ai.name, ai.group_code, ai.default_laz_bps')
+                    ->join('akad_items ai', 'ai.id = sai.akad_item_id')
+                    ->where('sai.service_id', (int) $svcRow['id'])
+                    ->where('ai.is_active', 1)
+                    ->orderBy('ai.sort_order', 'ASC')
+                    ->orderBy('ai.name', 'ASC')
+                    ->get()
+                    ->getResultArray();
+                if ($rows === [] && ! isset(self::SERVICES[$service])) {
+                    return [];
+                }
+            }
+        }
+
+        if ($rows === [] && $db->tableExists('akad_items')) {
+            $scopes = match ($service) {
+                'QURBAN'  => ['QURBAN'],
+                'RAMADAN' => ['ALL', 'RAMADAN'],
+                'ZISWAF'  => ['ALL', 'ZISWAF'],
+                default   => [$service],
+            };
+            $rows = $db->table('akad_items')
+                ->select('code, name, group_code, default_laz_bps')
+                ->where('is_active', 1)
+                ->whereIn('service_code', $scopes)
+                ->orderBy('sort_order', 'ASC')
+                ->orderBy('name', 'ASC')
+                ->get()
+                ->getResultArray();
+        }
+
+        if ($rows !== []) {
+            $buckets = [];
+            foreach ($rows as $r) {
+                $gc = strtoupper((string) ($r['group_code'] ?? 'INFAK'));
+                if (! isset($buckets[$gc])) {
+                    $buckets[$gc] = [
+                        'group_code'  => $gc,
+                        'group_label' => $groupLabels[$gc] ?? ucfirst(strtolower($gc)),
+                        'items'       => [],
+                    ];
+                }
+                $buckets[$gc]['items'][] = [
+                    'code'            => (string) $r['code'],
+                    'name'            => (string) $r['name'],
+                    'default_laz_bps' => (int) ($r['default_laz_bps'] ?? 0),
+                ];
+            }
+
+            return array_values($buckets);
+        }
+
+        $items = self::items($service);
+        if ($items === []) {
+            return [];
+        }
+        $list = [];
+        foreach ($items as $code => $name) {
+            $list[] = [
+                'code'            => $code,
+                'name'            => $name,
+                'default_laz_bps' => self::DEFAULT_BPS[$code] ?? 0,
+            ];
+        }
+
+        return [[
+            'group_code'  => $service === 'QURBAN' ? 'QURBAN' : 'LAINNYA',
+            'group_label' => self::serviceLabel($service),
+            'items'       => $list,
+        ]];
     }
 
     /**
@@ -77,8 +344,7 @@ final class CollectionPolicy
      */
     public static function activeServices(): array
     {
-        $active = db_connect()->table('services')->select('code')->where('is_active', 1)->get()->getResultArray();
-        return array_intersect_key(self::SERVICES, array_flip(array_column($active, 'code')));
+        return self::serviceLabels(true);
     }
 
     /**
@@ -187,6 +453,7 @@ final class CollectionPolicy
             || array_key_exists('catalog_id', $first)
             || array_key_exists('amount', $first)
             || array_key_exists('description', $first)
+            || array_key_exists('campaign_id', $first)
         );
 
         if ($isRowList) {
@@ -198,6 +465,8 @@ final class CollectionPolicy
                 if (mb_strlen($desc) > 255) {
                     $desc = mb_substr($desc, 0, 255);
                 }
+                $lineCampaignId = self::amount($raw['campaign_id'] ?? '', 999999999);
+                $lineCampaignId = $lineCampaignId > 0 ? $lineCampaignId : null;
 
                 $catalogId = null;
                 if ($channel === 'LAZ') {
@@ -258,6 +527,7 @@ final class CollectionPolicy
                     'item_code'   => $code,
                     'item_name'   => $name,
                     'description' => $desc !== '' ? $desc : null,
+                    'campaign_id' => $lineCampaignId,
                     'catalog_id'  => $catalogId,
                     'price_rp'    => $price,
                     'quantity'    => $qty,

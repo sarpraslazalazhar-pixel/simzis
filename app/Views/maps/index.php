@@ -40,8 +40,8 @@ $provinceGeoJson = ! empty($provinceGeo)
     </header>
 
     <section class="rounded-2xl border border-cool-gray bg-white p-3.5 shadow-card sm:px-4 sm:py-3.5" aria-label="Filter peta MPZ">
-        <form method="get" action="<?= site_url('maps') ?>" hx-boost="true" hx-target="#app-main" hx-select="#app-main" hx-swap="outerHTML show:window:top" hx-trigger="submit, change from:#map_cat, change from:#map_aff, change from:#map_province, change from:#map_status" hx-indicator="#htmx-progress">
-            <div class="grid grid-cols-2 items-end gap-2.5 sm:grid-cols-3 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.05fr)_minmax(0,0.85fr)_auto]">
+        <form method="get" action="<?= site_url('maps') ?>" hx-boost="true" hx-target="#app-main" hx-select="#app-main" hx-swap="outerHTML show:window:top" hx-trigger="submit, change from:#map_cat, change from:#map_aff, change from:#map_region, change from:#map_province, change from:#map_status" hx-indicator="#htmx-progress">
+            <div class="grid grid-cols-2 items-end gap-2.5 sm:grid-cols-3 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.85fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,0.75fr)_auto]">
                 <div class="col-span-2 sm:col-span-2 xl:col-span-1">
                     <label for="map_q" class="mb-1 block text-xs font-semibold text-slate-700">Cari MPZ / Lokasi</label>
                     <div class="relative flex items-center">
@@ -77,6 +77,16 @@ $provinceGeoJson = ! empty($provinceGeo)
                         <option value="INTERNAL_CABANG" <?= ($filters['affiliation'] ?? '') === 'INTERNAL_CABANG' ? 'selected' : '' ?>>Internal · Cabang</option>
                         <option value="INTERNAL_MITRA" <?= ($filters['affiliation'] ?? '') === 'INTERNAL_MITRA' ? 'selected' : '' ?>>Internal · Mitra</option>
                         <option value="EXTERNAL" <?= ($filters['affiliation'] ?? '') === 'EXTERNAL' ? 'selected' : '' ?>>Eksternal</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="map_region" class="mb-1 block text-xs font-semibold text-slate-700">Regional</label>
+                    <select id="map_region" name="region_id" class="<?= $selectTw ?>">
+                        <option value="0">Semua</option>
+                        <?php foreach (($regions ?? []) as $rg): ?>
+                            <option value="<?= (int) $rg['id'] ?>" <?= (int) ($filters['region_id'] ?? 0) === (int) $rg['id'] ? 'selected' : '' ?>><?= esc($rg['name']) ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
 
@@ -204,6 +214,9 @@ foreach ($markers as $m) {
                                 <span class="mt-0.5 block text-xs leading-snug text-slate-600 line-clamp-2"><?= esc($m['location'] !== '' ? $m['location'] : $m['address']) ?></span>
                                 <span class="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[0.68rem] font-semibold">
                                     <span class="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700"><?= esc($m['category']) ?></span>
+                                    <?php if (! empty($m['region_name'])): ?>
+                                        <span class="rounded-full bg-soft-blue px-2 py-0.5 text-royal-blue"><?= esc($m['region_name']) ?></span>
+                                    <?php endif; ?>
                                     <?php if (! empty($m['affiliation']) && $m['affiliation'] !== 'Belum ditentukan'): ?>
                                         <span class="rounded-full px-2 py-0.5 <?= esc($m['aff_pill_class']) ?>"><?= esc($m['affiliation']) ?></span>
                                     <?php endif; ?>

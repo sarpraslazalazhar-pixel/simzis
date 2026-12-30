@@ -17,6 +17,7 @@ class InternalSchoolModel extends Model
         'source_group',
         'province',
         'city',
+        'region_id',
         'address',
         'phone_primary',
         'phone_secondary',

@@ -14,8 +14,11 @@ class CoreSeeder extends Seeder
 
         $roleIds = $this->seedRoles($now);
         $this->seedCategories($now);
+        $this->seedChannels($now);
         $this->seedRegions($now);
         $this->seedPrograms($now);
+        $this->seedAkadItems($now);
+        $this->seedCampaigns($now);
         if (in_array(ENVIRONMENT, ['development', 'testing'], true)) {
             $this->seedBootstrapUsers($roleIds, $now, $today);
         }
@@ -30,6 +33,7 @@ class CoreSeeder extends Seeder
             $payload  = [
                 'name'             => $meta['name'],
                 'description'      => $meta['description'],
+                'scope_mode'       => $meta['scope_mode'],
                 'permissions_json' => json_encode(PermissionCatalog::defaultPermissionsForRole($code), JSON_UNESCAPED_UNICODE),
                 'is_system'        => 1,
                 'is_active'        => 1,
@@ -61,17 +65,10 @@ class CoreSeeder extends Seeder
     private function seedCategories(string $now): void
     {
         $categories = [
-            ['SEKOLAH', 'Sekolah', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit sekolah umum atau jenjang pendidikan mitra.', 5],
-            ['TKIA', 'TK Islam Al Azhar', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit pendidikan anak usia dini di jaringan Al Azhar.', 10],
-            ['SDIA', 'SD Islam Al Azhar', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit sekolah dasar Islam Al Azhar.', 20],
-            ['SMPIA', 'SMP Islam Al Azhar', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit sekolah menengah pertama Islam Al Azhar.', 30],
-            ['SMAIA', 'SMA Islam Al Azhar', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit sekolah menengah atas Islam Al Azhar.', 40],
-            ['YAYASAN', 'Yayasan Mitra', 'YAYASAN_LEMBAGA', 'Ketua Yayasan', 'Yayasan pendidikan, sosial, atau keagamaan bermitra.', 50],
-            ['LEMBAGA_SOSIAL', 'Lembaga Sosial', 'YAYASAN_LEMBAGA', 'Direktur Lembaga', 'Lembaga filantropi atau sosial kemasyarakatan.', 60],
-            ['MASJID', 'Masjid / Musholla', 'RUMAH_IBADAH', 'Ketua DKM', 'Pengurus masjid atau musholla pengelola zakat.', 70],
-            ['MAJELIS_TAKLIM', 'Majelis Taklim', 'RUMAH_IBADAH', 'Ketua Majelis Taklim', 'Kelompok pengajian dan pembinaan umat.', 80],
-            ['KOMUNITAS', 'Komunitas / Relawan', 'KOMUNITAS_UMUM', 'Koordinator Komunitas', 'Komunitas sosial, alumni, atau relawan zakat.', 90],
-            ['KORPORASI', 'Perusahaan / Korporasi', 'KORPORASI', 'Pimpinan Unit CSR', 'Unit pengelola zakat karyawan atau program CSR perusahaan.', 100],
+            ['YAYASAN', 'Yayasan', 'YAYASAN_LEMBAGA', 'Ketua Yayasan', 'Lembaga yayasan mitra MPZ.', 10],
+            ['SEKOLAH', 'Sekolah', 'PENDIDIKAN_AL_AZHAR', 'Kepala Sekolah', 'Unit sekolah mitra MPZ.', 20],
+            ['KOMUNITAS', 'Komunitas', 'KOMUNITAS_UMUM', 'Koordinator Komunitas', 'Komunitas, alumni, atau relawan mitra MPZ.', 30],
+            ['MASJID', 'Masjid', 'RUMAH_IBADAH', 'Ketua DKM', 'Pengurus masjid atau musholla mitra MPZ.', 40],
         ];
 
         foreach ($categories as [$code, $name, $group, $leaderTitle, $desc, $order]) {
@@ -137,17 +134,20 @@ class CoreSeeder extends Seeder
 
     private function seedPrograms(string $now): void
     {
+        $hasSegment = $this->db->fieldExists('segment_type', 'services');
+        $hasSystem  = $this->db->fieldExists('is_system', 'services');
+
         $services = [
-            ['RAMADAN', 'Amaliyah Ramadan', 'Penghimpunan zakat fitrah, maal, infaq, fidyah, wakaf, dan kebencanaan pada periode Ramadan.', 10],
-            ['QURBAN', 'Amaliyah Qurban', 'Penghimpunan qurban melalui LAZ maupun melalui unit mitra dengan pengembalian.', 20],
-            ['ZISWAF', 'ZISWAF Reguler', 'Penghimpunan zakat maal, infaq, wakaf, dan kebencanaan sepanjang tahun.', 30],
+            ['ZISWAF', 'ZISWAF', 'Penghimpunan zakat maal, infaq, wakaf, dan kemanusiaan sepanjang tahun.', 10, 'REGULAR', 1],
+            ['RAMADAN', 'Amaliyah Ramadan', 'Penghimpunan zakat fitrah, maal, infaq, fidyah, wakaf, dan kebencanaan pada periode Ramadan.', 20, 'MOMENTUM', 1],
+            ['QURBAN', 'Amaliyah Qurban', 'Penghimpunan qurban melalui LAZ maupun melalui unit mitra dengan pengembalian.', 30, 'MOMENTUM', 1],
         ];
 
         $serviceIds = [];
-        foreach ($services as [$code, $name, $desc, $order]) {
+        foreach ($services as [$code, $name, $desc, $order, $segmentType, $isSystem]) {
             $existing = $this->db->table('services')->where('code', $code)->get()->getRowArray();
             if ($existing === null) {
-                $this->db->table('services')->insert([
+                $payload = [
                     'code'        => $code,
                     'name'        => $name,
                     'description' => $desc,
@@ -155,10 +155,28 @@ class CoreSeeder extends Seeder
                     'sort_order'  => $order,
                     'created_at'  => $now,
                     'updated_at'  => $now,
-                ]);
+                ];
+                if ($hasSegment) {
+                    $payload['segment_type'] = $segmentType;
+                }
+                if ($hasSystem) {
+                    $payload['is_system'] = $isSystem;
+                }
+                $this->db->table('services')->insert($payload);
                 $serviceIds[$code] = (int) $this->db->insertID();
             } else {
                 $serviceIds[$code] = (int) $existing['id'];
+                $upd               = [];
+                if ($hasSegment && empty($existing['segment_type'])) {
+                    $upd['segment_type'] = $segmentType;
+                }
+                if ($hasSystem && (int) ($existing['is_system'] ?? 0) !== $isSystem) {
+                    $upd['is_system'] = $isSystem;
+                }
+                if ($upd !== []) {
+                    $upd['updated_at'] = $now;
+                    $this->db->table('services')->where('id', $serviceIds[$code])->update($upd);
+                }
             }
         }
 
@@ -247,6 +265,108 @@ class CoreSeeder extends Seeder
                 }
             }
         }
+    }
+
+    private function seedChannels(string $now): void
+    {
+        if (! $this->db->tableExists('channels')) {
+            return;
+        }
+        $channels = [
+            ['INTERNAL_MITRA', 'Internal — Mitra', 'INTERNAL', 'MITRA', 'Unit MPZ internal dengan skema kemitraan.', 10],
+            ['INTERNAL_CABANG', 'Internal — Cabang', 'INTERNAL', 'CABANG', 'Unit MPZ internal berstatus cabang atau kantor layanan.', 20],
+            ['EXTERNAL', 'Eksternal', 'EXTERNAL', null, 'Unit MPZ mitra eksternal di luar jaringan internal.', 30],
+        ];
+        foreach ($channels as [$code, $name, $parentType, $subType, $desc, $sortOrder]) {
+            $exists = $this->db->table('channels')->where('code', $code)->get()->getRowArray();
+            if ($exists === null) {
+                $this->db->table('channels')->insert([
+                    'code'        => $code,
+                    'name'        => $name,
+                    'parent_type' => $parentType,
+                    'sub_type'    => $subType,
+                    'description' => $desc,
+                    'sort_order'  => $sortOrder,
+                    'is_active'   => 1,
+                    'created_at'  => $now,
+                    'updated_at'  => $now,
+                ]);
+            }
+        }
+    }
+
+    private function seedAkadItems(string $now): void
+    {
+        if (! $this->db->tableExists('akad_items')) {
+            return;
+        }
+        $items = [
+            ['ZAKAT_FITRAH', 'Zakat Fitrah', 'ZAKAT', 'RAMADAN', 0, 'Penghimpunan zakat fitrah pada periode Ramadan.', 10],
+            ['ZAKAT_MAAL', 'Zakat Maal', 'ZAKAT', 'ALL', 1250, 'Zakat harta/penghasilan dengan default porsi LAZ 12,5%.', 20],
+            ['INFAQ', 'Infaq', 'INFAK', 'ALL', 2000, 'Infaq/sedekah umum dengan default porsi LAZ 20%.', 30],
+            ['INFAQ_KHUSUS', 'Infaq Khusus', 'INFAK', 'ALL', 0, 'Infaq terikat/khusus sesuai peruntukan.', 40],
+            ['FIDYAH', 'Fidyah', 'INFAK', 'RAMADAN', 10000, 'Pembayaran fidyah yang dikelola penuh oleh LAZ.', 50],
+            ['WAKAF_UMUM', 'Wakaf Umum', 'WAKAF', 'ALL', 10000, 'Wakaf tunai/umum yang dikelola LAZ.', 60],
+            ['WAKAF_KHUSUS', 'Wakaf Khusus', 'WAKAF', 'ALL', 10000, 'Wakaf dengan peruntukan khusus yang dikelola LAZ.', 70],
+            ['KEBENCANAAN_NAS', 'Kemanusiaan / Kebencanaan (Nasional)', 'KEMANUSIAAN', 'ALL', 10000, 'Bantuan kemanusiaan dan tanggap bencana dalam negeri.', 80],
+            ['KEBENCANAAN_INT', 'Kemanusiaan / Kebencanaan (Internasional)', 'KEMANUSIAAN', 'ALL', 10000, 'Bantuan kemanusiaan dan solidaritas internasional.', 90],
+            ['KAMBING', 'Kambing/Domba', 'QURBAN', 'QURBAN', 1000, 'Hewan qurban kambing atau domba.', 100],
+            ['SAPI', 'Sapi', 'QURBAN', 'QURBAN', 1000, 'Hewan qurban sapi.', 110],
+        ];
+        $hasPivot  = $this->db->tableExists('service_akad_items');
+        $svcByCode = [];
+        if ($hasPivot && $this->db->tableExists('services')) {
+            foreach ($this->db->table('services')->select('id, code')->get()->getResultArray() as $s) {
+                $svcByCode[strtoupper((string) $s['code'])] = (int) $s['id'];
+            }
+        }
+
+        foreach ($items as [$code, $name, $groupCode, $serviceCode, $bps, $desc, $sortOrder]) {
+            $exists = $this->db->table('akad_items')->where('code', $code)->get()->getRowArray();
+            if ($exists === null) {
+                $this->db->table('akad_items')->insert([
+                    'code'            => $code,
+                    'name'            => $name,
+                    'group_code'      => $groupCode,
+                    'service_code'    => $serviceCode,
+                    'default_laz_bps' => $bps,
+                    'description'     => $desc,
+                    'sort_order'      => $sortOrder,
+                    'is_active'       => 1,
+                    'created_at'      => $now,
+                    'updated_at'      => $now,
+                ]);
+                $akadId = (int) $this->db->insertID();
+            } else {
+                $akadId = (int) $exists['id'];
+            }
+
+            if ($hasPivot && $svcByCode !== []) {
+                $targetCodes = $serviceCode === 'ALL' ? ['ZISWAF', 'RAMADAN'] : [$serviceCode];
+                foreach ($targetCodes as $tc) {
+                    if (! isset($svcByCode[$tc])) {
+                        continue;
+                    }
+                    $svcId = $svcByCode[$tc];
+                    $link  = $this->db->table('service_akad_items')
+                        ->where(['service_id' => $svcId, 'akad_item_id' => $akadId])
+                        ->countAllResults();
+                    if ($link === 0) {
+                        $this->db->table('service_akad_items')->insert([
+                            'service_id'   => $svcId,
+                            'akad_item_id' => $akadId,
+                            'created_at'   => $now,
+                        ]);
+                    }
+                }
+            }
+        }
+    }
+
+    private function seedCampaigns(string $now): void
+    {
+        // Campaigns are synced on-demand from https://donasi.alazharpeduli.or.id/donasi
+        // or created manually via Master Data -> Data Campaign. No dummy rows seeded.
     }
 
     private function seedBootstrapUsers(array $roleIds, string $now, string $today): void

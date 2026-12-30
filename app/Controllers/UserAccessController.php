@@ -141,13 +141,31 @@ class UserAccessController extends BaseController
         $allRoles   = (new RoleModel())->where('is_active', 1)->orderBy('name', 'ASC')->findAll();
         $adminRoles = array_values(array_filter($allRoles, static fn (array $r): bool => ($r['code'] ?? '') !== 'mpz'));
 
-        // Order admin roles consistently: Superadmin, Admin LAZ, Koordinator Regional.
+        // Order core admin roles consistently, followed by custom roles.
         $roleOrder = array_flip(PermissionCatalog::ACTIVE_ROLE_CODES);
-        usort($adminRoles, static fn (array $a, array $b): int => ($roleOrder[$a['code']] ?? 99) <=> ($roleOrder[$b['code']] ?? 99));
+        usort($adminRoles, static function (array $a, array $b) use ($roleOrder): int {
+            $oa = $roleOrder[$a['code']] ?? 99;
+            $ob = $roleOrder[$b['code']] ?? 99;
+            return $oa !== $ob ? ($oa <=> $ob) : strcmp((string) $a['name'], (string) $b['name']);
+        });
+
+        $regions = $db->table('regions rg')
+            ->select('rg.id, rg.code, rg.name, rg.province, rg.relationship_type, COUNT(DISTINCT u.id) AS unit_count')
+            ->join('mpz_units u', 'u.region_id = rg.id AND u.deleted_at IS NULL AND u.partnership_status != \'INACTIVE\'', 'left')
+            ->where('rg.status', 'ACTIVE')
+            ->groupBy('rg.id')
+            ->orderBy('rg.name', 'ASC')
+            ->get()
+            ->getResultArray();
+        $regionNameMap = [];
+        foreach ($regions as $rg) {
+            $regionNameMap[(int) $rg['id']] = (string) $rg['name'];
+        }
 
         $units = $db->table('mpz_units u')
-            ->select('u.id, u.code, u.name, u.pic_name, u.email, u.phone, u.province, u.city, u.district, u.subdistrict, c.name AS category_name, c.code AS category_code, c.entity_group')
+            ->select('u.id, u.code, u.name, u.pic_name, u.email, u.phone, u.province, u.city, u.district, u.subdistrict, u.region_id, rg.name AS region_name, c.name AS category_name, c.code AS category_code, c.entity_group')
             ->join('mpz_categories c', 'c.id = u.category_id', 'left')
+            ->join('regions rg', 'rg.id = u.region_id', 'left')
             ->where('u.deleted_at', null)
             ->where('u.partnership_status !=', 'INACTIVE')
             ->orderBy('u.name', 'ASC')
@@ -161,10 +179,12 @@ class UserAccessController extends BaseController
             }
         }
 
-        $unitHasActivePic = [];
-        $unitAccountCount = [];
-        $unitIdsByUser    = [];
-        $regionIdsByUnit  = [];
+        $unitHasActivePic  = [];
+        $unitAccountCount  = [];
+        $unitIdsByUser     = [];
+        $regionIdsByUser   = [];
+        $directUnitByKoord = [];
+        $regionIdsByUnit   = [];
         foreach ($units as $un) {
             $prov = trim((string) ($un['province'] ?? ''));
             if ($prov !== '') {
@@ -174,10 +194,11 @@ class UserAccessController extends BaseController
         ksort($regionIdsByUnit);
 
         foreach ($allAssignments as $a) {
-            $uid  = (int) $a['user_id'];
-            $rc   = (string) ($a['role_code'] ?? '');
-            $st   = strtoupper((string) ($a['scope_type'] ?? ''));
-            $unId = (int) ($a['scope_unit_id'] ?? 0);
+            $uid   = (int) $a['user_id'];
+            $rc    = (string) ($a['role_code'] ?? '');
+            $st    = strtoupper((string) ($a['scope_type'] ?? ''));
+            $unId  = (int) ($a['scope_unit_id'] ?? 0);
+            $regId = (int) ($a['scope_region_id'] ?? 0);
 
             if ($rc === 'mpz' && $st === 'UNIT' && $unId > 0) {
                 $unitIdsByUser[$uid][] = $unId;
@@ -185,71 +206,88 @@ class UserAccessController extends BaseController
                     $unitHasActivePic[$unId] = true;
                     $unitAccountCount[$unId] = ($unitAccountCount[$unId] ?? 0) + 1;
                 }
-            } elseif ($rc === PermissionCatalog::ROLE_KOORDINATOR_REGIONAL) {
-                if ($st === 'UNIT' && $unId > 0) {
-                    $unitIdsByUser[$uid][] = $unId;
-                } elseif ($st === 'REGION' && ! empty($a['scope_region_id'])) {
-                    $regUnits = (new MpzUnitModel())
-                        ->select('id')
-                        ->where('region_id', (int) $a['scope_region_id'])
-                        ->findAll();
-                    foreach ($regUnits as $ru) {
-                        $unitIdsByUser[$uid][] = (int) $ru['id'];
-                    }
-                } elseif ($st === 'GROUP' && ! empty($a['scope_group_id'])) {
-                    $today    = date('Y-m-d');
-                    $grpUnits = $db->table('mpz_group_members gm')
-                        ->select('gm.unit_id')
-                        ->join('mpz_units mu', 'mu.id = gm.unit_id')
-                        ->where('gm.group_id', (int) $a['scope_group_id'])
-                        ->where('mu.deleted_at', null)
-                        ->where('gm.valid_from <=', $today)
-                        ->groupStart()
-                            ->where('gm.valid_to', null)
-                            ->orWhere('gm.valid_to >=', $today)
-                        ->groupEnd()
-                        ->get()
-                        ->getResultArray();
-                    foreach ($grpUnits as $gu) {
-                        $unitIdsByUser[$uid][] = (int) $gu['unit_id'];
-                    }
+            } elseif ($st === 'REGION' && $regId > 0) {
+                $regionIdsByUser[$uid][] = $regId;
+                $regUnits = (new MpzUnitModel())
+                    ->select('id')
+                    ->where('region_id', $regId)
+                    ->findAll();
+                foreach ($regUnits as $ru) {
+                    $unitIdsByUser[$uid][] = (int) $ru['id'];
+                }
+            } elseif ($st === 'UNIT' && $unId > 0) {
+                $directUnitByKoord[$uid][] = $unId;
+                $unitIdsByUser[$uid][]     = $unId;
+            } elseif ($st === 'GROUP' && ! empty($a['scope_group_id'])) {
+                $today    = date('Y-m-d');
+                $grpUnits = $db->table('mpz_group_members gm')
+                    ->select('gm.unit_id')
+                    ->join('mpz_units mu', 'mu.id = gm.unit_id')
+                    ->where('gm.group_id', (int) $a['scope_group_id'])
+                    ->where('mu.deleted_at', null)
+                    ->where('gm.valid_from <=', $today)
+                    ->groupStart()
+                        ->where('gm.valid_to', null)
+                        ->orWhere('gm.valid_to >=', $today)
+                    ->groupEnd()
+                    ->get()
+                    ->getResultArray();
+                foreach ($grpUnits as $gu) {
+                    $unitIdsByUser[$uid][] = (int) $gu['unit_id'];
                 }
             }
         }
         foreach ($unitIdsByUser as $uid => $ids) {
             $unitIdsByUser[$uid] = array_values(array_unique($ids));
         }
+        foreach ($regionIdsByUser as $uid => $ids) {
+            $regionIdsByUser[$uid] = array_values(array_unique($ids));
+        }
+        foreach ($directUnitByKoord as $uid => $ids) {
+            $directUnitByKoord[$uid] = array_values(array_unique($ids));
+        }
 
-        // Precompute primary role code, menu modes, and summary badges for Admin tab.
-        $primaryRoleByUser = [];
-        $menuModesByUser   = [];
+        // Precompute primary role code, scope mode, menu modes, and summary badges for Admin tab.
+        $primaryRoleByUser   = [];
+        $menuModesByUser     = [];
         $accessSummaryByUser = [];
+        $roleScopeModes      = [];
+        $roleDefaultModes    = [];
+        foreach ($adminRoles as $ar) {
+            $rc                  = (string) $ar['code'];
+            $scMode              = PermissionCatalog::scopeModeForRole($rc, $ar['scope_mode'] ?? null);
+            $roleScopeModes[$rc] = $scMode;
+            if ($rc === PermissionCatalog::ROLE_SUPER_ADMIN) {
+                $roleDefaultModes[$rc] = PermissionCatalog::defaultMenuModesForRole(PermissionCatalog::ROLE_SUPER_ADMIN);
+            } else {
+                $decoded = json_decode((string) ($ar['permissions_json'] ?? '[]'), true);
+                $perms   = PermissionCatalog::sanitizeRuntimePermissions($rc, is_array($decoded) ? $decoded : [], $scMode);
+                $roleDefaultModes[$rc] = PermissionCatalog::permissionsToMenuModes($perms);
+            }
+        }
+
         foreach ($adminUsers as $u) {
             $uid     = (int) $u['id'];
             $assigns = $assignmentsByUser[$uid] ?? [];
             $primary = $assigns[0] ?? null;
             $rCode   = (string) ($primary['role_code'] ?? '');
+            $rScope  = $roleScopeModes[$rCode] ?? 'GLOBAL';
             $primaryRoleByUser[$uid] = $rCode;
 
             if ($rCode === PermissionCatalog::ROLE_SUPER_ADMIN) {
                 $effPerms = PermissionCatalog::allPermissionKeys();
             } elseif (! empty($u['custom_permissions_json']) && is_string($u['custom_permissions_json'])) {
                 $decoded  = json_decode($u['custom_permissions_json'], true);
-                $effPerms = PermissionCatalog::sanitizeRuntimePermissions($rCode, is_array($decoded) ? $decoded : []);
+                $effPerms = PermissionCatalog::sanitizeRuntimePermissions($rCode, is_array($decoded) ? $decoded : [], $rScope);
             } else {
                 $decoded  = json_decode((string) ($primary['permissions_json'] ?? '[]'), true);
-                $effPerms = PermissionCatalog::sanitizeRuntimePermissions($rCode, is_array($decoded) ? $decoded : []);
+                $effPerms = PermissionCatalog::sanitizeRuntimePermissions($rCode, is_array($decoded) ? $decoded : [], $rScope);
             }
 
             $menuModesByUser[$uid]     = $rCode === PermissionCatalog::ROLE_SUPER_ADMIN
                 ? PermissionCatalog::defaultMenuModesForRole(PermissionCatalog::ROLE_SUPER_ADMIN)
                 : PermissionCatalog::permissionsToMenuModes($effPerms);
             $accessSummaryByUser[$uid] = PermissionCatalog::summarizeMenuAccess($rCode, $effPerms);
-        }
-
-        $roleDefaultModes = [];
-        foreach ([PermissionCatalog::ROLE_SUPER_ADMIN, PermissionCatalog::ROLE_ADMIN_LAZ, PermissionCatalog::ROLE_KOORDINATOR_REGIONAL] as $rc) {
-            $roleDefaultModes[$rc] = PermissionCatalog::defaultMenuModesForRole($rc);
         }
 
         $unitsWithoutAccount = array_values(array_filter(
@@ -275,6 +313,10 @@ class UserAccessController extends BaseController
             'users'               => $filteredUsers,
             'assignmentsByUser'   => $assignmentsByUser,
             'unitIdsByUser'       => $unitIdsByUser,
+            'directUnitByKoord'   => $directUnitByKoord,
+            'regionIdsByUser'     => $regionIdsByUser,
+            'regionNameMap'       => $regionNameMap,
+            'regions'             => $regions,
             'unitAccountCount'    => $unitAccountCount,
             'unitsWithoutAccount' => $unitsWithoutAccount,
             'provinceUnitMap'     => $regionIdsByUnit,
@@ -291,6 +333,7 @@ class UserAccessController extends BaseController
                 'role_code' => $roleCode,
             ],
             'adminRoles'          => $adminRoles,
+            'roleScopeModes'      => $roleScopeModes,
             'menuModules'         => PermissionCatalog::menuModules(),
             'roleDefaultModes'    => $roleDefaultModes,
             'primaryRoleByUser'   => $primaryRoleByUser,
@@ -475,24 +518,36 @@ class UserAccessController extends BaseController
                 ->with('reopen_dialog', 'add-user-dialog');
         }
 
-        $roleCode    = (string) $role['code'];
-        $isKoordRole = $roleCode === PermissionCatalog::ROLE_KOORDINATOR_REGIONAL;
+        $roleCode      = (string) $role['code'];
+        $roleScopeMode = PermissionCatalog::scopeModeForRole($roleCode, $role['scope_mode'] ?? null);
+        $isKoordRole   = $roleScopeMode === 'REGIONAL';
 
-        $koordUnitIds = [];
+        $koordRegionIds = $isKoordRole ? $this->extractSubmittedRegionIds() : [];
+        $koordUnitIds   = $isKoordRole ? $unitIds : [];
         if ($isKoordRole) {
-            $koordUnitIds = $unitIds;
-            if ($koordUnitIds === []) {
+            if ($koordRegionIds === [] && $koordUnitIds === []) {
                 return redirect()->to('/akses/pengguna?tab=admin')
-                    ->with('error', 'Pilih minimal 1 unit MPZ binaan untuk akun Koordinator Regional.')
+                    ->with('error', 'Pilih minimal 1 Regional binaan (atau unit MPZ binaan) untuk akun ' . $role['name'] . '.')
                     ->with('user_form_old', $safeOld)
                     ->with('reopen_dialog', 'add-user-dialog');
             }
-            $validUnits = $this->resolveActiveUnits($koordUnitIds);
-            if (count($validUnits) !== count($koordUnitIds)) {
-                return redirect()->to('/akses/pengguna?tab=admin')
-                    ->with('error', 'Salah satu unit MPZ binaan tidak ditemukan atau sudah dihapus.')
-                    ->with('user_form_old', $safeOld)
-                    ->with('reopen_dialog', 'add-user-dialog');
+            if ($koordRegionIds !== []) {
+                $validRegions = $this->resolveActiveRegions($koordRegionIds);
+                if (count($validRegions) !== count($koordRegionIds)) {
+                    return redirect()->to('/akses/pengguna?tab=admin')
+                        ->with('error', 'Salah satu Regional binaan tidak ditemukan atau sudah nonaktif.')
+                        ->with('user_form_old', $safeOld)
+                        ->with('reopen_dialog', 'add-user-dialog');
+                }
+            }
+            if ($koordUnitIds !== []) {
+                $validUnits = $this->resolveActiveUnits($koordUnitIds);
+                if (count($validUnits) !== count($koordUnitIds)) {
+                    return redirect()->to('/akses/pengguna?tab=admin')
+                        ->with('error', 'Salah satu unit MPZ binaan tidak ditemukan atau sudah dihapus.')
+                        ->with('user_form_old', $safeOld)
+                        ->with('reopen_dialog', 'add-user-dialog');
+                }
             }
         }
 
@@ -564,11 +619,11 @@ class UserAccessController extends BaseController
         $customPermsJson = null;
         $resolvedPerms   = null;
         if ($roleCode !== PermissionCatalog::ROLE_SUPER_ADMIN) {
-            $modesSubmitted = $this->request->getPost('menu_modes');
-            $modesInput     = is_array($modesSubmitted)
+            $modesSubmitted  = $this->request->getPost('menu_modes');
+            $modesInput      = is_array($modesSubmitted)
                 ? $modesSubmitted
-                : PermissionCatalog::defaultMenuModesForRole($roleCode);
-            $resolvedPerms   = PermissionCatalog::menuModesToPermissions($roleCode, $modesInput);
+                : PermissionCatalog::permissionsToMenuModes(json_decode((string) ($role['permissions_json'] ?? '[]'), true) ?: []);
+            $resolvedPerms   = PermissionCatalog::menuModesToPermissions($roleCode, $modesInput, $roleScopeMode);
             $customPermsJson = json_encode($resolvedPerms, JSON_UNESCAPED_UNICODE);
         }
 
@@ -598,6 +653,19 @@ class UserAccessController extends BaseController
 
             $assignmentModel = new UserRoleAssignmentModel();
             if ($isKoordRole) {
+                foreach ($koordRegionIds as $regId) {
+                    $assignmentModel->insert([
+                        'user_id'         => $userId,
+                        'role_id'         => (int) $role['id'],
+                        'scope_type'      => 'REGION',
+                        'scope_unit_id'   => null,
+                        'scope_region_id' => $regId,
+                        'scope_group_id'  => null,
+                        'valid_from'      => date('Y-m-d'),
+                        'assigned_reason' => $reason,
+                        'assigned_by'     => $actor['id'],
+                    ]);
+                }
                 foreach ($koordUnitIds as $uid) {
                     $assignmentModel->insert([
                         'user_id'         => $userId,
@@ -611,7 +679,7 @@ class UserAccessController extends BaseController
                         'assigned_by'     => $actor['id'],
                     ]);
                 }
-                $auditScope = ['unit_ids' => $koordUnitIds];
+                $auditScope = ['region_ids' => $koordRegionIds, 'unit_ids' => $koordUnitIds];
             } else {
                 $assignmentModel->insert([
                     'user_id'         => $userId,
@@ -743,6 +811,7 @@ class UserAccessController extends BaseController
 
         // Admin / Koordinator Regional unified role + per-account menu access + MPZ binaan sync.
         $adminRoleUpdate = null;
+        $koordRegionIds  = [];
         $koordUnitIds    = [];
         $customPermsJson = null;
         $syncAdminAccess = ! $isMpzOnly && $canManageAdmins && $this->request->getPost('admin_access_submitted') === '1';
@@ -754,8 +823,9 @@ class UserAccessController extends BaseController
                 return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Pilih role admin aktif yang valid.');
             }
 
-            $newRoleCode = (string) $targetRole['code'];
-            $wasSuper    = $this->hasActiveSuperAdminRole($assignments);
+            $newRoleCode      = (string) $targetRole['code'];
+            $newRoleScopeMode = PermissionCatalog::scopeModeForRole($newRoleCode, $targetRole['scope_mode'] ?? null);
+            $wasSuper         = $this->hasActiveSuperAdminRole($assignments);
 
             if ($wasSuper && $newRoleCode !== PermissionCatalog::ROLE_SUPER_ADMIN) {
                 if ($userId === (int) $actor['id']) {
@@ -766,14 +836,23 @@ class UserAccessController extends BaseController
                 }
             }
 
-            if ($newRoleCode === PermissionCatalog::ROLE_KOORDINATOR_REGIONAL) {
-                $koordUnitIds = $this->extractSubmittedUnitIds();
-                if ($koordUnitIds === []) {
-                    return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Pilih minimal 1 unit MPZ binaan untuk akun Koordinator Regional.');
+            if ($newRoleScopeMode === 'REGIONAL') {
+                $koordRegionIds = $this->extractSubmittedRegionIds();
+                $koordUnitIds   = $this->extractSubmittedUnitIds();
+                if ($koordRegionIds === [] && $koordUnitIds === []) {
+                    return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Pilih minimal 1 Regional binaan (atau unit MPZ binaan) untuk akun ' . $targetRole['name'] . '.');
                 }
-                $validUnits = $this->resolveActiveUnits($koordUnitIds);
-                if (count($validUnits) !== count($koordUnitIds)) {
-                    return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Salah satu unit MPZ binaan tidak ditemukan atau sudah dihapus.');
+                if ($koordRegionIds !== []) {
+                    $validRegions = $this->resolveActiveRegions($koordRegionIds);
+                    if (count($validRegions) !== count($koordRegionIds)) {
+                        return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Salah satu Regional binaan tidak ditemukan atau sudah nonaktif.');
+                    }
+                }
+                if ($koordUnitIds !== []) {
+                    $validUnits = $this->resolveActiveUnits($koordUnitIds);
+                    if (count($validUnits) !== count($koordUnitIds)) {
+                        return redirect()->to('/akses/pengguna?tab=admin')->with('error', 'Salah satu unit MPZ binaan tidak ditemukan atau sudah dihapus.');
+                    }
                 }
             }
 
@@ -782,7 +861,7 @@ class UserAccessController extends BaseController
             } else {
                 $modesSubmitted  = $this->request->getPost('menu_modes');
                 $modesInput      = is_array($modesSubmitted) ? $modesSubmitted : [];
-                $resolvedPerms   = PermissionCatalog::menuModesToPermissions($newRoleCode, $modesInput);
+                $resolvedPerms   = PermissionCatalog::menuModesToPermissions($newRoleCode, $modesInput, $newRoleScopeMode);
                 $customPermsJson = json_encode($resolvedPerms, JSON_UNESCAPED_UNICODE);
             }
 
@@ -847,8 +926,9 @@ class UserAccessController extends BaseController
             $today           = date('Y-m-d');
 
             if ($syncAdminAccess && $adminRoleUpdate !== null) {
-                $newRoleId   = (int) $adminRoleUpdate['id'];
-                $newRoleCode = (string) $adminRoleUpdate['code'];
+                $newRoleId        = (int) $adminRoleUpdate['id'];
+                $newRoleCode      = (string) $adminRoleUpdate['code'];
+                $newRoleScopeMode = PermissionCatalog::scopeModeForRole($newRoleCode, $adminRoleUpdate['scope_mode'] ?? null);
 
                 // Revoke all previous assignments so each Admin/Koordinator keeps 1 clean role.
                 foreach ($assignments as $oldA) {
@@ -858,7 +938,20 @@ class UserAccessController extends BaseController
                     ]);
                 }
 
-                if ($newRoleCode === PermissionCatalog::ROLE_KOORDINATOR_REGIONAL) {
+                if ($newRoleScopeMode === 'REGIONAL') {
+                    foreach ($koordRegionIds as $regId) {
+                        $assignmentModel->insert([
+                            'user_id'         => $userId,
+                            'role_id'         => $newRoleId,
+                            'scope_type'      => 'REGION',
+                            'scope_unit_id'   => null,
+                            'scope_region_id' => $regId,
+                            'scope_group_id'  => null,
+                            'valid_from'      => $today,
+                            'assigned_reason' => 'Pembaruan peran & Regional binaan dari Manajemen Pengguna',
+                            'assigned_by'     => $actor['id'],
+                        ]);
+                    }
                     foreach ($koordUnitIds as $uid) {
                         $assignmentModel->insert([
                             'user_id'         => $userId,
@@ -1225,6 +1318,51 @@ class UserAccessController extends BaseController
         }
 
         return in_array((string) ($raw ?? '0'), ['1', 'on', 'true'], true);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function extractSubmittedRegionIds(): array
+    {
+        $rawList   = $this->request->getPost('scope_region_ids');
+        $regionIds = [];
+
+        if (is_array($rawList)) {
+            foreach ($rawList as $rawId) {
+                $id = (int) $rawId;
+                if ($id > 0 && ! in_array($id, $regionIds, true)) {
+                    $regionIds[] = $id;
+                }
+            }
+        }
+
+        if ($regionIds === []) {
+            $singleId = (int) ($this->request->getPost('scope_region_id') ?? 0);
+            if ($singleId > 0) {
+                $regionIds[] = $singleId;
+            }
+        }
+
+        return $regionIds;
+    }
+
+    /**
+     * @param list<int> $regionIds
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function resolveActiveRegions(array $regionIds): array
+    {
+        if ($regionIds === []) {
+            return [];
+        }
+
+        return Database::connect()->table('regions')
+            ->whereIn('id', $regionIds)
+            ->where('status', 'ACTIVE')
+            ->get()
+            ->getResultArray();
     }
 
     /**

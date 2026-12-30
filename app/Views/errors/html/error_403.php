@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..500,0..1,0&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.9') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.15') ?>">
 </head>
 <body class="auth-body">
     <main class="auth-shell auth-shell-narrow">

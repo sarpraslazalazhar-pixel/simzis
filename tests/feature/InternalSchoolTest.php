@@ -148,7 +148,7 @@ final class InternalSchoolTest extends CIUnitTestCase
     {
         $adminSess   = $this->sessionFor('admin.laz');
         $schoolModel = new InternalSchoolModel();
-        $sdiaCat     = (new MpzCategoryModel())->where('code', 'SDIA')->first();
+        $sdiaCat     = (new MpzCategoryModel())->where('code', 'SEKOLAH')->first();
 
         $sd1 = $schoolModel->where('name', 'SD Islam Al Azhar 1 Kebayoran Baru')->first();
         $sd2 = $schoolModel->where('name', 'SD Islam Al Azhar 2 Pasar Minggu')->first();

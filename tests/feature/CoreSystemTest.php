@@ -9,15 +9,11 @@ use App\Libraries\AuthService;
 use App\Libraries\BankAccountCrypto;
 use App\Libraries\FinancialCalculator;
 use App\Libraries\InvitationService;
-use App\Models\AkadRuleModel;
 use App\Models\AuditEventModel;
 use App\Models\MpzBankAccountModel;
 use App\Models\MpzCategoryModel;
-use App\Models\MpzGroupMemberModel;
-use App\Models\MpzGroupModel;
 use App\Models\MpzUnitModel;
 use App\Models\OnboardingRequestModel;
-use App\Models\PeriodModel;
 use App\Models\RegionMembershipModel;
 use App\Models\RegionModel;
 use App\Models\RoleModel;
@@ -259,17 +255,18 @@ final class CoreSystemTest extends CIUnitTestCase
             'created_by'         => $admin['id'],
         ], true);
 
-        $groupId = (int) (new MpzGroupModel())->insert([
+        $db = \Config\Database::connect();
+        $db->table('mpz_groups')->insert([
             'code'       => 'GRP-YYS-01',
             'name'       => 'Jaringan Yayasan Uji',
             'group_type' => 'JARINGAN_YAYASAN',
             'status'     => 'ACTIVE',
-        ], true);
-        $memberModel = new MpzGroupMemberModel();
-        $memberModel->insert(['group_id' => $groupId, 'unit_id' => $unitA, 'valid_from' => date('Y-m-d')]);
-        $memberModel->insert(['group_id' => $groupId, 'unit_id' => $unitB, 'valid_from' => date('Y-m-d')]);
+        ]);
+        $groupId = (int) $db->insertID();
+        $db->table('mpz_group_members')->insert(['group_id' => $groupId, 'unit_id' => $unitA, 'valid_from' => date('Y-m-d')]);
+        $db->table('mpz_group_members')->insert(['group_id' => $groupId, 'unit_id' => $unitB, 'valid_from' => date('Y-m-d')]);
 
-        $this->assertSame(2, $memberModel->where('group_id', $groupId)->where('valid_to', null)->countAllResults());
+        $this->assertSame(2, $db->table('mpz_group_members')->where('group_id', $groupId)->where('valid_to', null)->countAllResults());
 
         // Add encrypted bank account as admin, verify SoD blocks self-verification.
         $crypto = (new BankAccountCrypto())->encrypt('9988776655');
@@ -700,109 +697,24 @@ final class CoreSystemTest extends CIUnitTestCase
         $admin = (new UserModel())->where('username', 'admin.laz')->first();
         $sess  = ['user_id' => (int) $super['id'], 'last_activity_ts' => time()];
 
-        $this->withSession($sess)->get('program')->assertRedirectTo('/program/ziswaf');
-        $this->withSession($sess)->get('master/periode')->assertRedirectTo('/program/ziswaf');
-
-        $ziswaf = $this->withSession($sess)->get('program/ziswaf');
-        $ziswaf->assertStatus(200);
-        $ziswaf->assertSee('Program ZISWAF');
-        $ziswaf->assertSee('Amaliyah Ramadhan');
-        $ziswaf->assertSee('Amaliyah Qurban');
-        $ziswaf->assertSee('Zakat Maal');
-        $ziswaf->assertDontSee('Zakat Fitrah');
-        $ziswaf->assertDontSee('Qurban Melalui LAZ');
-
-        $ramadan = $this->withSession($sess)->get('program/ramadhan');
-        $ramadan->assertStatus(200);
-        $ramadan->assertSee('Program Amaliyah Ramadhan');
-        $ramadan->assertSee('Zakat Fitrah');
-        $ramadan->assertSee('Zakat Maal');
-        $ramadan->assertDontSee('Qurban Melalui LAZ');
-
-        $qurban = $this->withSession($sess)->get('program/qurban');
-        $qurban->assertStatus(200);
-        $qurban->assertSee('Program Amaliyah Qurban');
-        $qurban->assertSee('Qurban Melalui LAZ');
-        $qurban->assertSee('Qurban Melalui Mitra (Pengembalian)');
-        $qurban->assertDontSee('Zakat Fitrah');
-        $qurban->assertDontSee('Zakat Maal');
-
-        $qurbanPeriod = (new PeriodModel())->where('code', 'QURBAN-1447H')->first();
-        $this->withSession($sess)
-            ->get('master/periode/' . (int) $qurbanPeriod['id'] . '/akad')
-            ->assertRedirectTo('/program/qurban?period=' . (int) $qurbanPeriod['id']);
-
-        // Reject invalid percent input.
-        $this->withSession($sess)->post('master/periode/' . (int) $qurbanPeriod['id'] . '/akad', [
-            csrf_token()          => csrf_hash(),
-            'akad_code'           => 'QURBAN_TEST',
-            'akad_name'           => 'Qurban Gagal',
-            'default_laz_percent' => '150',
-            'effective_from'      => '2026-03-01',
-        ])->assertRedirect();
-        $this->assertNull((new AkadRuleModel())->where('akad_code', 'QURBAN_TEST')->first());
-
-        // Create and edit a service/akad using Indonesian decimal percentage.
-        $this->withSession($sess)->post('master/periode/' . (int) $qurbanPeriod['id'] . '/akad', [
-            csrf_token()              => csrf_hash(),
-            'akad_code'               => 'QURBAN_KOLEKTIF',
-            'akad_name'               => 'Qurban Kolektif',
-            'default_laz_percent'     => '15,25',
-            'effective_from'          => '2026-03-01',
-            'requires_return_account' => '1',
-        ])->assertRedirectTo('/program/qurban?period=' . (int) $qurbanPeriod['id']);
-
-        $created = (new AkadRuleModel())->where('akad_code', 'QURBAN_KOLEKTIF')->first();
-        $this->assertNotNull($created);
-        $this->assertSame(1525, (int) $created['default_laz_bps']);
-        $this->assertSame('DRAFT', $created['status']);
-
-        $this->withSession($sess)->post('master/akad/' . (int) $created['id'] . '/update', [
-            csrf_token()              => csrf_hash(),
-            'akad_name'               => 'Qurban Kolektif Updated',
-            'default_laz_percent'     => '12,5',
-            'effective_from'          => '2026-03-05',
-            'allow_admin_override'    => '1',
-        ])->assertRedirectTo('/program/qurban?period=' . (int) $qurbanPeriod['id']);
-
-        $updated = (new AkadRuleModel())->find((int) $created['id']);
-        $this->assertSame('Qurban Kolektif Updated', $updated['akad_name']);
-        $this->assertSame(1250, (int) $updated['default_laz_bps']);
-        $this->assertSame(0, (int) $updated['requires_return_account']);
-
-        // Update period & service metadata.
-        $this->withSession($sess)->post('master/periode/' . (int) $qurbanPeriod['id'] . '/update', [
-            csrf_token()     => csrf_hash(),
-            'name'           => 'Amaliyah Qurban 1447 H Revisi',
-            'hijri_label'    => '1447 H',
-            'gregorian_year' => '2026',
-            'starts_at'      => '2026-03-01',
-            'ends_at'        => '2026-08-01',
-            'status'         => 'OPEN',
-        ])->assertRedirectTo('/program/qurban?period=' . (int) $qurbanPeriod['id']);
-        $this->assertSame('Amaliyah Qurban 1447 H Revisi', (new PeriodModel())->find((int) $qurbanPeriod['id'])['name']);
+        $this->withSession($sess)->get('master/akad')->assertStatus(200)->assertSee('Akad / Layanan');
+        $this->withSession($sess)->get('master/akad?tab=qurban')->assertStatus(200)->assertSee('Katalog Qurban');
 
         $qurbanSrv = (new ServiceModel())->where('code', 'QURBAN')->first();
-        $this->withSession($sess)->post('master/layanan/' . (int) $qurbanSrv['id'] . '/update', [
-            csrf_token()  => csrf_hash(),
-            'name'        => 'Amaliyah Qurban Updated',
-            'description' => 'Deskripsi program qurban.',
-            'sort_order'  => '25',
-        ])->assertRedirectTo('/master/layanan');
-        $this->assertSame('Amaliyah Qurban Updated', (new ServiceModel())->find((int) $qurbanSrv['id'])['name']);
-
-        // Admin LAZ can view program pages by default, but cannot mutate unless enabled by Superadmin.
-        $adminSess = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
-        $this->withSession($adminSess)->get('program/ziswaf')->assertStatus(200);
-        $this->withSession($adminSess)->post('master/akad/' . (int) $created['id'] . '/update', [
-            csrf_token()          => csrf_hash(),
-            'akad_name'           => 'Bypass',
-            'default_laz_percent' => '10',
-            'effective_from'      => '2026-03-01',
-        ])->assertStatus(403);
-        $this->withSession($adminSess)->post('master/layanan/' . (int) $qurbanSrv['id'] . '/update', [
+        $this->withSession($sess)->post('master/akad/layanan/' . (int) $qurbanSrv['id'] . '/toggle', [
             csrf_token() => csrf_hash(),
-            'name'       => 'Bypass',
+        ])->assertRedirectTo('/master/akad');
+
+        // Toggle back to active
+        $this->withSession($sess)->post('master/akad/layanan/' . (int) $qurbanSrv['id'] . '/toggle', [
+            csrf_token() => csrf_hash(),
+        ])->assertRedirectTo('/master/akad');
+
+        // Admin without akad.manage cannot toggle service or create akad items.
+        $adminSess = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
+        $this->withSession($adminSess)->get('master/akad')->assertStatus(403);
+        $this->withSession($adminSess)->post('master/akad/layanan/' . (int) $qurbanSrv['id'] . '/toggle', [
+            csrf_token() => csrf_hash(),
         ])->assertStatus(403);
     }
 

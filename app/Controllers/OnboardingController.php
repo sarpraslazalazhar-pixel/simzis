@@ -310,10 +310,17 @@ class OnboardingController extends BaseController
             }
         }
 
+        $channels = $db->tableExists('channels')
+            ? $db->table('channels')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
+        $regions  = $db->table('regions')->where('status', 'ACTIVE')->orderBy('name', 'ASC')->get()->getResultArray();
+
         return $this->renderView('onboarding/index', [
             'pageTitle'         => 'Antrean Onboarding MPZ',
             'activeMenu'        => 'onboarding',
             'requests'          => $requests,
+            'channels'          => $channels,
+            'regions'           => $regions,
             'unitsWithAccount'  => $unitsWithAccount,
             'canCreateAccount'  => $this->auth->hasAnyPermission(['users.manage', 'mpz_users.manage']),
             'statusFilter'      => $statusFilter,
@@ -421,25 +428,51 @@ class OnboardingController extends BaseController
                 $category    = (new MpzCategoryModel())->find($request['proposed_category_id']);
                 $post        = $this->request->getPost();
                 $post        = is_array($post) ? $post : [];
-                $primaryMeta = mpz_primary_category_meta((string) ($category['code'] ?? ''), (string) ($category['entity_group'] ?? ''));
 
-                if (in_array($primaryMeta['group'], ['YAYASAN', 'KOMUNITAS'], true)) {
-                    $affType      = 'EXTERNAL';
-                    $internalType = null;
-                } else {
-                    $affInput = mpz_resolve_affiliation_input([
-                        'affiliation_submitted' => '1',
-                        'affiliation_type'      => $post['affiliation_type'] ?? '',
-                        'internal_type'         => $post['internal_type'] ?? '',
-                    ], null, $category);
-                    if (! $affInput['ok']) {
+                $channelId    = null;
+                $affType      = 'INTERNAL';
+                $internalType = null;
+                $postedChanId = (int) ($post['channel_id'] ?? 0);
+
+                if ($postedChanId > 0 && $db->tableExists('channels')) {
+                    $chRow = $db->table('channels')->where('id', $postedChanId)->where('is_active', 1)->get(1)->getRowArray();
+                    if ($chRow === null) {
                         $db->transRollback();
 
-                        return redirect()->to('/akses/onboarding')->with('error', (string) $affInput['error']);
+                        return redirect()->to('/akses/onboarding')->with('error', 'Kanal kemitraan tidak valid atau sudah nonaktif.');
                     }
-                    $affType      = $affInput['affiliation_type'];
-                    $internalType = $affInput['internal_type'];
+                    $channelId    = (int) $chRow['id'];
+                    $affType      = strtoupper((string) ($chRow['parent_type'] ?? 'INTERNAL')) === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL';
+                    $sub          = strtoupper(trim((string) ($chRow['sub_type'] ?? '')));
+                    $internalType = $affType === 'EXTERNAL' ? null : ($sub !== '' ? $sub : null);
+                } else {
+                    $primaryMeta = mpz_primary_category_meta((string) ($category['code'] ?? ''), (string) ($category['entity_group'] ?? ''));
+                    if (in_array($primaryMeta['group'], ['YAYASAN', 'KOMUNITAS'], true)) {
+                        $affType      = 'EXTERNAL';
+                        $internalType = null;
+                    } else {
+                        $affInput = mpz_resolve_affiliation_input([
+                            'affiliation_submitted' => '1',
+                            'affiliation_type'      => $post['affiliation_type'] ?? '',
+                            'internal_type'         => $post['internal_type'] ?? '',
+                        ], null, $category);
+                        if (! $affInput['ok']) {
+                            $db->transRollback();
+
+                            return redirect()->to('/akses/onboarding')->with('error', (string) $affInput['error']);
+                        }
+                        $affType      = $affInput['affiliation_type'];
+                        $internalType = $affInput['internal_type'];
+                    }
+                    if ($db->tableExists('channels')) {
+                        $chCode = $affType === 'EXTERNAL' ? 'EXTERNAL' : ($internalType === 'CABANG' ? 'INTERNAL_CABANG' : 'INTERNAL_MITRA');
+                        $chRow  = $db->table('channels')->where('code', $chCode)->get(1)->getRowArray();
+                        $channelId = $chRow !== null ? (int) $chRow['id'] : null;
+                    }
                 }
+
+                $postedRegionId = (int) ($post['region_id'] ?? 0);
+                $regionId       = $postedRegionId > 0 ? $postedRegionId : (! empty($request['proposed_region_id']) ? (int) $request['proposed_region_id'] : null);
 
                 $decidedAffiliation  = $affType;
                 $decidedInternalType = $internalType;
@@ -456,9 +489,10 @@ class OnboardingController extends BaseController
                     'code'               => $unitCode,
                     'name'               => $request['proposed_unit_name'],
                     'category_id'        => (int) $request['proposed_category_id'],
+                    'channel_id'         => $channelId,
                     'affiliation_type'   => $affType,
                     'internal_type'      => $internalType,
-                    'region_id'          => $request['proposed_region_id'] ?: null,
+                    'region_id'          => $regionId,
                     'leader_title'       => $category['default_leader_title'] ?? 'Pimpinan Lembaga',
                     'pic_name'           => $request['applicant_name'],
                     'pic_title'          => $request['applicant_title'] ?: null,
@@ -476,9 +510,9 @@ class OnboardingController extends BaseController
                     'updated_by'         => $actor['id'],
                 ], true);
 
-                if (! empty($request['proposed_region_id'])) {
+                if ($regionId !== null && $regionId > 0) {
                     (new RegionMembershipModel())->insert([
-                        'region_id'     => (int) $request['proposed_region_id'],
+                        'region_id'     => $regionId,
                         'unit_id'       => $unitId,
                         'valid_from'    => date('Y-m-d'),
                         'change_reason' => 'Pemetaan awal dari onboarding ' . $request['request_code'],

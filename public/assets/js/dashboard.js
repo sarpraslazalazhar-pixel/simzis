@@ -219,9 +219,11 @@
         if (!activeRows.length) return;
 
         const colorMap = { ZISWAF: '#2563eb', RAMADAN: '#0f1b35', QURBAN: '#0f766e' };
+        const extraPalette = ['#7c3aed', '#d97706', '#e11d48', '#0284c7', '#059669', '#4f46e5'];
+        let extraIdx = 0;
         const labels = activeRows.map(r => String(r.label));
         const values = activeRows.map(r => Number(r.amount) || 0);
-        const colors = activeRows.map(r => colorMap[r.code] || '#3b82f6');
+        const colors = activeRows.map(r => colorMap[r.code] || extraPalette[(extraIdx++) % extraPalette.length]);
         const grandTotal = values.reduce((a, b) => a + b, 0);
 
         const chart = new window.ApexCharts(host, {

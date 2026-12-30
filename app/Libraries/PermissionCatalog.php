@@ -3,7 +3,8 @@
 namespace App\Libraries;
 
 /**
- * Single source of truth for the 4 active roles (PRD §4.2),
+ * Single source of truth for the 4 core roles (Superadmin, Koordinator Pusat,
+ * Koordinator Regional, User MPZ), custom Data Rules scope enforcement,
  * simplified sidebar-menu access modes (Tidak Ada / Baca / Kelola),
  * and server-side guardrails preventing privilege escalation or scope drift.
  */
@@ -35,7 +36,7 @@ final class PermissionCatalog
     public const MODE_MANAGE = 'manage';
 
     /**
-     * Simplified menu-level module matrix rendered directly inside Create/Edit Admin.
+     * Simplified menu-level module matrix rendered in Data Rules and Create/Edit Admin.
      *
      * @return list<array{
      *     key: string,
@@ -45,6 +46,7 @@ final class PermissionCatalog
      *     read_perms: list<string>,
      *     manage_perms: list<string>,
      *     koord_allowed: bool,
+     *     unit_allowed?: bool,
      *     superadmin_only?: bool
      * }>
      */
@@ -59,6 +61,71 @@ final class PermissionCatalog
                 'read_perms'    => ['dashboard.view'],
                 'manage_perms'  => [],
                 'koord_allowed' => true,
+                'unit_allowed'  => true,
+            ],
+            [
+                'key'           => 'regional',
+                'group'         => 'Master Data',
+                'label'         => 'Data Regional',
+                'icon'          => 'public',
+                'read_perms'    => ['regions.read'],
+                'manage_perms'  => ['regions.read', 'regions.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'kanal',
+                'group'         => 'Master Data',
+                'label'         => 'Data Kanal (Internal / Eksternal)',
+                'icon'          => 'hub',
+                'read_perms'    => ['channels.read'],
+                'manage_perms'  => ['channels.read', 'channels.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'kategori',
+                'group'         => 'Master Data',
+                'label'         => 'Data Kategori MPZ',
+                'icon'          => 'category',
+                'read_perms'    => ['categories.read'],
+                'manage_perms'  => ['categories.read', 'categories.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'sekolah',
+                'group'         => 'Master Data',
+                'label'         => 'Data Sekolah',
+                'icon'          => 'school',
+                'read_perms'    => ['schools.read'],
+                'manage_perms'  => ['schools.read', 'schools.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'layanan',
+                'group'         => 'Master Data',
+                'label'         => 'Data Layanan',
+                'icon'          => 'layers',
+                'read_perms'    => ['services.read'],
+                'manage_perms'  => ['services.read', 'services.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'akad',
+                'group'         => 'Master Data',
+                'label'         => 'Data Akad & Katalog Qurban',
+                'icon'          => 'account_tree',
+                'read_perms'    => ['akad.read'],
+                'manage_perms'  => ['akad.read', 'akad.manage'],
+                'koord_allowed' => false,
+            ],
+            [
+                'key'           => 'campaign',
+                'group'         => 'Master Data',
+                'label'         => 'Data Campaign',
+                'icon'          => 'campaign',
+                'read_perms'    => ['campaigns.read'],
+                'manage_perms'  => ['campaigns.read', 'campaigns.manage'],
+                'koord_allowed' => true,
+                'unit_allowed'  => true,
             ],
             [
                 'key'           => 'mpz',
@@ -68,15 +135,7 @@ final class PermissionCatalog
                 'read_perms'    => ['mpz.read'],
                 'manage_perms'  => ['mpz.read', 'mpz.manage', 'bank_accounts.manage', 'bank_accounts.verify'],
                 'koord_allowed' => true,
-            ],
-            [
-                'key'           => 'sekolah',
-                'group'         => 'Manajemen MPZ',
-                'label'         => 'Sekolah Al Azhar',
-                'icon'          => 'school',
-                'read_perms'    => ['schools.read'],
-                'manage_perms'  => ['schools.read', 'schools.manage'],
-                'koord_allowed' => false,
+                'unit_allowed'  => true,
             ],
             [
                 'key'           => 'maps',
@@ -98,25 +157,27 @@ final class PermissionCatalog
             ],
             [
                 'key'           => 'input_setoran',
-                'group'         => 'Penghimpunan',
-                'label'         => 'Input Setoran',
+                'group'         => 'Penghimpunan & Transaksi',
+                'label'         => 'Input Transaksi / Setoran',
                 'icon'          => 'volunteer_activism',
                 'read_perms'    => [],
                 'manage_perms'  => ['collections.submit'],
                 'koord_allowed' => false,
+                'unit_allowed'  => true,
             ],
             [
                 'key'           => 'riwayat',
-                'group'         => 'Penghimpunan',
-                'label'         => 'Riwayat Penghimpunan',
+                'group'         => 'Penghimpunan & Transaksi',
+                'label'         => 'Data Transaksi / Riwayat',
                 'icon'          => 'receipt_long',
                 'read_perms'    => ['collections.read'],
                 'manage_perms'  => ['collections.read', 'collections.manage'],
                 'koord_allowed' => true,
+                'unit_allowed'  => true,
             ],
             [
                 'key'           => 'verifikasi',
-                'group'         => 'Penghimpunan',
+                'group'         => 'Penghimpunan & Transaksi',
                 'label'         => 'Verifikasi Setoran',
                 'icon'          => 'fact_check',
                 'read_perms'    => [],
@@ -125,21 +186,13 @@ final class PermissionCatalog
             ],
             [
                 'key'           => 'pengembalian',
-                'group'         => 'Penghimpunan',
+                'group'         => 'Penghimpunan & Transaksi',
                 'label'         => 'Pengembalian Dana',
                 'icon'          => 'payments',
                 'read_perms'    => ['refunds.read'],
                 'manage_perms'  => ['refunds.read', 'refunds.manage'],
                 'koord_allowed' => true,
-            ],
-            [
-                'key'           => 'program',
-                'group'         => 'Program & Katalog',
-                'label'         => 'Layanan, Tarif & Katalog Qurban',
-                'icon'          => 'tune',
-                'read_perms'    => ['programs.read', 'master.read'],
-                'manage_perms'  => ['programs.read', 'programs.manage', 'programs.approve', 'master.read', 'master.manage'],
-                'koord_allowed' => true,
+                'unit_allowed'  => true,
             ],
             [
                 'key'           => 'pengguna_mpz',
@@ -157,6 +210,16 @@ final class PermissionCatalog
                 'icon'            => 'admin_panel_settings',
                 'read_perms'      => [],
                 'manage_perms'    => ['users.manage', 'roles.manage'],
+                'koord_allowed'   => false,
+                'superadmin_only' => true,
+            ],
+            [
+                'key'             => 'rules',
+                'group'           => 'Akses & Sistem',
+                'label'           => 'Data Rules (Matriks Role)',
+                'icon'            => 'policy',
+                'read_perms'      => [],
+                'manage_perms'    => ['rules.read', 'rules.manage'],
                 'koord_allowed'   => false,
                 'superadmin_only' => true,
             ],
@@ -183,7 +246,6 @@ final class PermissionCatalog
                 $keys[$perm] = true;
             }
         }
-        // Keep legacy groups permissions recognized for backward compatibility if queried.
         $keys['groups.read']   = true;
         $keys['groups.manage'] = true;
 
@@ -209,6 +271,22 @@ final class PermissionCatalog
     }
 
     /**
+     * @return list<string>
+     */
+    public static function unitPermissionKeys(): array
+    {
+        return [
+            'dashboard.view',
+            'mpz.read',
+            'bank_accounts.manage',
+            'collections.read',
+            'collections.submit',
+            'refunds.read',
+            'campaigns.read',
+        ];
+    }
+
+    /**
      * @return array<string, array{
      *     name: string,
      *     description: string,
@@ -224,7 +302,7 @@ final class PermissionCatalog
         return [
             self::ROLE_SUPER_ADMIN => [
                 'name'        => 'Superadmin',
-                'description' => 'Akses penuh ke seluruh modul, akun semua peran, dan jejak audit.',
+                'description' => 'Akses penuh ke seluruh modul, data master, rules, pengguna, dan jejak audit.',
                 'scope_mode'  => 'GLOBAL',
                 'locked_all'  => true,
                 'read_only'   => false,
@@ -232,31 +310,31 @@ final class PermissionCatalog
                 'scope_label' => 'Global (Penuh)',
             ],
             self::ROLE_ADMIN_LAZ => [
-                'name'        => 'Admin LAZ',
-                'description' => 'Akses operasional global sesuai mode Baca/Kelola tiap menu yang diatur di akunnya.',
+                'name'        => 'Koordinator Pusat',
+                'description' => 'Akses operasional pusat (global) sesuai mode Baca/Kelola tiap menu yang diatur di Data Rules.',
                 'scope_mode'  => 'GLOBAL',
                 'locked_all'  => false,
                 'read_only'   => false,
                 'badge_class' => 'bg-blue-100 text-blue-900',
-                'scope_label' => 'Global Operasional',
+                'scope_label' => 'Global (Pusat)',
             ],
             self::ROLE_KOORDINATOR_REGIONAL => [
                 'name'        => 'Koordinator Regional',
-                'description' => 'Hanya dapat melihat (read-only) unit MPZ yang dipilih di bawah koordinasinya.',
+                'description' => 'Hanya dapat melihat (read-only) unit MPZ dan transaksi di bawah Regional yang dipimpinnya.',
                 'scope_mode'  => 'REGIONAL',
                 'locked_all'  => false,
                 'read_only'   => true,
                 'badge_class' => 'bg-emerald-100 text-emerald-900',
-                'scope_label' => 'MPZ Binaan (Read-only)',
+                'scope_label' => 'Per Regional (Read-only)',
             ],
             self::ROLE_MPZ => [
-                'name'        => 'Mitra MPZ',
-                'description' => 'Mengakses profil, rekening, input setoran, dan riwayat khusus unit MPZ miliknya.',
+                'name'        => 'User MPZ',
+                'description' => 'Mengakses dashboard, profil, rekening, input setoran, dan riwayat khusus unit MPZ miliknya.',
                 'scope_mode'  => 'UNIT',
                 'locked_all'  => false,
                 'read_only'   => false,
                 'badge_class' => 'bg-sky-100 text-sky-900',
-                'scope_label' => 'Unit Sendiri',
+                'scope_label' => 'Unit MPZ Sendiri',
             ],
         ];
     }
@@ -269,8 +347,19 @@ final class PermissionCatalog
         return self::rolesMeta()[$roleCode] ?? null;
     }
 
+    public static function scopeModeForRole(string $roleCode, ?string $dbScopeMode = null): string
+    {
+        $meta = self::roleMeta($roleCode);
+        if ($meta !== null) {
+            return (string) $meta['scope_mode'];
+        }
+        $normalized = strtoupper(trim((string) $dbScopeMode));
+
+        return in_array($normalized, ['GLOBAL', 'REGIONAL', 'UNIT'], true) ? $normalized : 'GLOBAL';
+    }
+
     /**
-     * Default menu modes ('none' | 'read' | 'manage') for each role preset.
+     * Default menu modes ('none' | 'read' | 'manage') for each core role preset.
      *
      * @return array<string, string>
      */
@@ -290,25 +379,41 @@ final class PermissionCatalog
 
         if ($roleCode === self::ROLE_ADMIN_LAZ) {
             $modes['beranda']       = self::MODE_READ;
-            $modes['mpz']           = self::MODE_MANAGE;
+            $modes['regional']      = self::MODE_MANAGE;
+            $modes['kanal']         = self::MODE_MANAGE;
+            $modes['kategori']      = self::MODE_MANAGE;
             $modes['sekolah']       = self::MODE_MANAGE;
+            $modes['layanan']       = self::MODE_MANAGE;
+            $modes['akad']          = self::MODE_MANAGE;
+            $modes['campaign']      = self::MODE_MANAGE;
+            $modes['mpz']           = self::MODE_MANAGE;
             $modes['maps']          = self::MODE_READ;
             $modes['onboarding']    = self::MODE_MANAGE;
             $modes['input_setoran'] = self::MODE_MANAGE;
             $modes['riwayat']       = self::MODE_MANAGE;
             $modes['verifikasi']    = self::MODE_MANAGE;
             $modes['pengembalian']  = self::MODE_MANAGE;
-            $modes['program']       = self::MODE_READ;
             $modes['pengguna_mpz']  = self::MODE_MANAGE;
             return $modes;
         }
 
         if ($roleCode === self::ROLE_KOORDINATOR_REGIONAL) {
             $modes['beranda']      = self::MODE_READ;
+            $modes['campaign']     = self::MODE_READ;
             $modes['mpz']          = self::MODE_READ;
             $modes['maps']         = self::MODE_READ;
             $modes['riwayat']      = self::MODE_READ;
             $modes['pengembalian'] = self::MODE_READ;
+            return $modes;
+        }
+
+        if ($roleCode === self::ROLE_MPZ) {
+            $modes['beranda']       = self::MODE_READ;
+            $modes['campaign']      = self::MODE_READ;
+            $modes['mpz']           = self::MODE_READ;
+            $modes['input_setoran'] = self::MODE_MANAGE;
+            $modes['riwayat']       = self::MODE_READ;
+            $modes['pengembalian']  = self::MODE_READ;
             return $modes;
         }
 
@@ -348,13 +453,15 @@ final class PermissionCatalog
      *
      * @return list<string>
      */
-    public static function menuModesToPermissions(string $roleCode, array $submittedModes): array
+    public static function menuModesToPermissions(string $roleCode, array $submittedModes, ?string $dbScopeMode = null): array
     {
         if ($roleCode === self::ROLE_SUPER_ADMIN) {
             return self::allPermissionKeys();
         }
 
-        $perms = [];
+        $scopeMode = self::scopeModeForRole($roleCode, $dbScopeMode);
+        $perms     = [];
+
         foreach (self::menuModules() as $mod) {
             $key  = $mod['key'];
             $mode = strtolower(trim((string) ($submittedModes[$key] ?? self::MODE_NONE)));
@@ -362,7 +469,7 @@ final class PermissionCatalog
             if (! empty($mod['superadmin_only'])) {
                 continue;
             }
-            if ($roleCode === self::ROLE_KOORDINATOR_REGIONAL) {
+            if ($scopeMode === 'REGIONAL') {
                 if (! $mod['koord_allowed']) {
                     continue;
                 }
@@ -371,6 +478,9 @@ final class PermissionCatalog
                         $perms[$p] = true;
                     }
                 }
+                continue;
+            }
+            if ($scopeMode === 'UNIT' && empty($mod['unit_allowed'])) {
                 continue;
             }
 
@@ -389,11 +499,11 @@ final class PermissionCatalog
             }
         }
 
-        return self::sanitizeRuntimePermissions($roleCode, array_keys($perms));
+        return self::sanitizeRuntimePermissions($roleCode, array_keys($perms), $scopeMode);
     }
 
     /**
-     * Human-readable summary badges for the active menu modes of an account.
+     * Human-readable summary badges for the active menu modes of an account or role.
      *
      * @param list<string> $permissions
      *
@@ -420,24 +530,21 @@ final class PermissionCatalog
     /**
      * @return list<string>
      */
-    public static function allowedPermissionsForRole(string $roleCode): array
+    public static function allowedPermissionsForRole(string $roleCode, ?string $dbScopeMode = null): array
     {
-        return match ($roleCode) {
-            self::ROLE_SUPER_ADMIN => self::allPermissionKeys(),
-            self::ROLE_ADMIN_LAZ => array_values(array_filter(
+        if ($roleCode === self::ROLE_SUPER_ADMIN) {
+            return self::allPermissionKeys();
+        }
+
+        $scopeMode = self::scopeModeForRole($roleCode, $dbScopeMode);
+
+        return match ($scopeMode) {
+            'REGIONAL' => self::readOnlyPermissionKeys(),
+            'UNIT'     => self::unitPermissionKeys(),
+            default    => array_values(array_filter(
                 self::allPermissionKeys(),
-                static fn (string $k): bool => ! in_array($k, ['users.manage', 'roles.manage'], true)
+                static fn (string $k): bool => ! in_array($k, ['users.manage', 'roles.manage', 'rules.read', 'rules.manage'], true)
             )),
-            self::ROLE_KOORDINATOR_REGIONAL => self::readOnlyPermissionKeys(),
-            self::ROLE_MPZ => [
-                'dashboard.view',
-                'mpz.read',
-                'bank_accounts.manage',
-                'collections.read',
-                'collections.submit',
-                'refunds.read',
-            ],
-            default => [],
         };
     }
 
@@ -450,14 +557,7 @@ final class PermissionCatalog
             return self::allPermissionKeys();
         }
         if ($roleCode === self::ROLE_MPZ) {
-            return [
-                'dashboard.view',
-                'mpz.read',
-                'bank_accounts.manage',
-                'collections.read',
-                'collections.submit',
-                'refunds.read',
-            ];
+            return self::unitPermissionKeys();
         }
 
         return self::menuModesToPermissions($roleCode, self::defaultMenuModesForRole($roleCode));
@@ -468,13 +568,13 @@ final class PermissionCatalog
      *
      * @return list<string>
      */
-    public static function sanitizeRuntimePermissions(string $roleCode, array $rawPermissions): array
+    public static function sanitizeRuntimePermissions(string $roleCode, array $rawPermissions, ?string $dbScopeMode = null): array
     {
         if ($roleCode === self::ROLE_SUPER_ADMIN) {
             return self::allPermissionKeys();
         }
 
-        $allowed = array_flip(self::allowedPermissionsForRole($roleCode));
+        $allowed = array_flip(self::allowedPermissionsForRole($roleCode, $dbScopeMode));
         $result  = [];
         foreach ($rawPermissions as $perm) {
             if (is_string($perm) && isset($allowed[$perm])) {
@@ -486,24 +586,33 @@ final class PermissionCatalog
     }
 
     /**
-     * Allowed scope_type values for each active role.
-     * Koordinator Regional supports direct UNIT picks (plus legacy REGION/GROUP), never GLOBAL.
+     * Allowed scope_type values for each role (core or custom via scope_mode).
      *
      * @return list<string>
      */
-    public static function allowedScopesForRole(string $roleCode): array
+    public static function allowedScopesForRole(string $roleCode, ?string $dbScopeMode = null): array
     {
-        return match ($roleCode) {
-            self::ROLE_SUPER_ADMIN, self::ROLE_ADMIN_LAZ => ['GLOBAL'],
-            self::ROLE_KOORDINATOR_REGIONAL => ['UNIT', 'REGION', 'GROUP'],
-            self::ROLE_MPZ => ['UNIT'],
-            default => [],
+        if ($roleCode === self::ROLE_SUPER_ADMIN || $roleCode === self::ROLE_ADMIN_LAZ) {
+            return ['GLOBAL'];
+        }
+        if ($roleCode === self::ROLE_KOORDINATOR_REGIONAL) {
+            return ['REGION', 'UNIT', 'GROUP'];
+        }
+        if ($roleCode === self::ROLE_MPZ) {
+            return ['UNIT'];
+        }
+
+        return match (self::scopeModeForRole($roleCode, $dbScopeMode)) {
+            'GLOBAL'   => ['GLOBAL'],
+            'REGIONAL' => ['REGION', 'UNIT', 'GROUP'],
+            'UNIT'     => ['UNIT'],
+            default    => [],
         };
     }
 
-    public static function isScopeAllowedForRole(string $roleCode, string $scopeType): bool
+    public static function isScopeAllowedForRole(string $roleCode, string $scopeType, ?string $dbScopeMode = null): bool
     {
-        return in_array(strtoupper($scopeType), self::allowedScopesForRole($roleCode), true);
+        return in_array(strtoupper($scopeType), self::allowedScopesForRole($roleCode, $dbScopeMode), true);
     }
 
     /**

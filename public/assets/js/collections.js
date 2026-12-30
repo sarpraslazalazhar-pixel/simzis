@@ -37,28 +37,6 @@
         return bps >= 0 && bps <= 10000 ? bps : null;
     };
 
-    // Legacy Program / Perjanjian rate helper
-    document.addEventListener('input', event => {
-        if (!event.target.matches('[data-rate]')) return;
-        const input = event.target;
-        const value = Number(input.value.replace(',', '.'));
-        const valid = !input.validity.patternMismatch && value >= 0 && value <= 100;
-        input.setCustomValidity(valid ? '' : 'Gunakan 0 sampai 100 dengan maksimal dua angka desimal.');
-        if (input.nextElementSibling) {
-            input.nextElementSibling.textContent = valid && input.value !== '' ? percent(10000 - Math.round(value * 100)) : '—';
-        }
-    });
-
-    document.addEventListener('change', event => {
-        if (!event.target.closest('#agreement-filter')) return;
-        const msg = document.getElementById('agreement-message');
-        const frm = document.getElementById('agreement-form');
-        const hist = document.getElementById('agreement-history');
-        if (msg) msg.hidden = false;
-        if (frm) frm.hidden = true;
-        if (hist) hist.hidden = true;
-    });
-
     const mounted = new WeakSet();
 
     function mountDepositForm() {
@@ -73,6 +51,11 @@
             config = {};
         }
 
+        const dateInp = form.querySelector('#dep_date');
+        const hijriInfoEl = form.querySelector('#dep-hijri-info');
+        const hijriTextEl = form.querySelector('[data-hijri-text]');
+        const overrideCb = form.querySelector('#dep_manual_override');
+        const serviceHintEl = form.querySelector('#dep-service-hint');
         const serviceSel = form.querySelector('#dep_service');
         const channelWrap = form.querySelector('#dep-channel-wrap');
         const rowsWrap = form.querySelector('#dep-rows-container');
@@ -82,6 +65,189 @@
         const subtitleEl = form.querySelector('#dep-rows-subtitle');
         const inputCls = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-white px-3.5 py-2 text-sm text-midnight placeholder:text-slate-400 hover:border-slate-400 focus:border-royal-blue focus:outline-none focus:ring-3 focus:ring-royal-blue/15 transition-colors';
         const selectCls = 'h-11 w-full rounded-[10px] border border-slate-300 bg-white pl-3 pr-8 text-sm text-midnight hover:border-slate-400 focus:border-royal-blue focus:outline-none focus:ring-3 focus:ring-royal-blue/15 transition-colors';
+
+        let mabimsCache = null;
+        const isoToDayNum = iso => {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+            if (!m) return null;
+            const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+            const ms = Date.UTC(y, mo - 1, d);
+            const check = new Date(ms);
+            if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo - 1 || check.getUTCDate() !== d) return null;
+            return Math.floor(ms / 86400000);
+        };
+        const getMabimsState = hijriCfg => {
+            if (mabimsCache) return mabimsCache;
+            const baseDay = Number(hijriCfg.baseDay);
+            const minYear = Number(hijriCfg.minYear || 1300);
+            const monthCount = Number(hijriCfg.monthCount || 3972);
+            const hex = String(hijriCfg.bitmask || '');
+            if (!hex || !Number.isFinite(baseDay) || monthCount <= 0) return null;
+
+            const base = new Int32Array(monthCount);
+            base[0] = baseDay;
+            for (let i = 0; i < monthCount - 1; i++) {
+                const nibble = parseInt(hex[i >> 2] || '0', 16);
+                const bit = (nibble >> (3 - (i & 3))) & 1;
+                base[i + 1] = base[i] + 29 + bit;
+            }
+            const starts = Int32Array.from(base);
+            const flags = new Uint8Array(monthCount);
+            const overrides = hijriCfg.overrides || {};
+            Object.entries(overrides).forEach(([key, iso]) => {
+                const km = /^(\d{3,4})-(\d{1,2})$/.exec(key);
+                const dn = isoToDayNum(iso);
+                if (!km || dn === null) return;
+                const hy = Number(km[1]), hm = Number(km[2]);
+                if (hm < 1 || hm > 12) return;
+                const idx = (hy - minYear) * 12 + (hm - 1);
+                if (idx < 0 || idx >= monthCount || Math.abs(dn - base[idx]) > 2) return;
+                starts[idx] = dn;
+                flags[idx] = 1;
+            });
+            for (let i = 1; i < monthCount; i++) {
+                if (flags[i]) continue;
+                const diff = starts[i] - starts[i - 1];
+                if (diff < 29) starts[i] = starts[i - 1] + 29;
+                else if (diff > 30) starts[i] = starts[i - 1] + 30;
+            }
+            for (let i = monthCount - 2; i >= 0; i--) {
+                if (flags[i]) continue;
+                const diff = starts[i + 1] - starts[i];
+                if (diff < 29) starts[i] = starts[i + 1] - 29;
+                else if (diff > 30) starts[i] = starts[i + 1] - 30;
+            }
+            mabimsCache = { starts, flags, minYear, monthCount, dbOverrides: hijriCfg.dbOverrides || {} };
+            return mabimsCache;
+        };
+
+        const resolveHijriSeason = isoDate => {
+            const hijriCfg = config.hijri || {};
+            const monthNames = hijriCfg.monthNames || {};
+            const serviceLabels = hijriCfg.serviceLabels || { ZISWAF: 'ZISWAF', RAMADAN: 'Amaliyah Ramadan', QURBAN: 'Amaliyah Qurban' };
+            const dn = isoToDayNum(isoDate);
+            let day = 0, month = 0, year = 0, sourceLabel = 'Hisab kriteria MABIMS';
+
+            const state = dn !== null ? getMabimsState(hijriCfg) : null;
+            if (state && dn >= state.starts[0]) {
+                let lo = 0, hi = state.monthCount - 1;
+                while (lo < hi) {
+                    const mid = (lo + hi + 1) >> 1;
+                    if (state.starts[mid] <= dn) lo = mid;
+                    else hi = mid - 1;
+                }
+                const hd = dn - state.starts[lo] + 1;
+                if (hd <= 30 && (lo < state.monthCount - 1 || hd <= 29)) {
+                    day = hd;
+                    month = (lo % 12) + 1;
+                    year = state.minYear + Math.floor(lo / 12);
+                    const exact = state.flags[lo] === 1 && (hd <= 29 || state.flags[lo + 1] === 1);
+                    const key = year + '-' + month;
+                    sourceLabel = state.dbOverrides[key]
+                        ? 'Koreksi Sidang Isbat (DB)'
+                        : (exact ? 'Kalender Pemerintah (Kemenag RI)' : 'Hisab kriteria MABIMS (Kemenag)');
+                }
+            }
+
+            if (!month && dn !== null) {
+                try {
+                    const dt = new Date(String(isoDate) + 'T12:00:00+07:00');
+                    const parts = new Intl.DateTimeFormat('en-US-u-ca-islamic-umalqura', {
+                        timeZone: 'Asia/Jakarta',
+                        day: 'numeric',
+                        month: 'numeric',
+                        year: 'numeric',
+                    }).formatToParts(dt);
+                    parts.forEach(p => {
+                        if (p.type === 'day') day = parseInt(p.value, 10) || 0;
+                        if (p.type === 'month') month = parseInt(p.value, 10) || 0;
+                        if (p.type === 'year') year = parseInt(p.value, 10) || 0;
+                    });
+                    sourceLabel = 'Perkiraan Kalender Hijriah';
+                } catch (e) {
+                    month = 0;
+                }
+            }
+
+            const monthName = monthNames[month] || monthNames[String(month)] || '';
+            const label = (day && monthName && year) ? (day + ' ' + monthName + ' ' + year + ' H') : 'Tanggal tidak valid';
+            let season = 'ZISWAF';
+            let allowed = ['ZISWAF'];
+            if (month === 9) {
+                season = 'RAMADAN';
+                allowed = ['RAMADAN', 'ZISWAF'];
+            } else if (month === 11 || month === 12) {
+                season = 'QURBAN';
+                allowed = ['QURBAN', 'ZISWAF'];
+            }
+            return {
+                label,
+                month,
+                sourceLabel,
+                season,
+                defaultService: season,
+                defaultLabel: serviceLabels[season] || season,
+                allowed,
+            };
+        };
+
+        const syncHijriSeason = (forceDefaultSwitch, preserveInitial) => {
+            if (!dateInp) return false;
+            const info = resolveHijriSeason(dateInp.value);
+            if (hijriTextEl) {
+                hijriTextEl.textContent = info.label + ' · ' + info.defaultLabel;
+            }
+            if (hijriInfoEl) {
+                hijriInfoEl.setAttribute('title', info.sourceLabel);
+                hijriInfoEl.classList.remove(
+                    'border-emerald-200', 'bg-emerald-50', 'text-emerald-900',
+                    'border-amber-200', 'bg-amber-50', 'text-amber-900',
+                    'border-blue-200', 'bg-blue-50', 'text-blue-900'
+                );
+                if (info.season === 'RAMADAN') {
+                    hijriInfoEl.classList.add('border-emerald-200', 'bg-emerald-50', 'text-emerald-900');
+                } else if (info.season === 'QURBAN') {
+                    hijriInfoEl.classList.add('border-amber-200', 'bg-amber-50', 'text-amber-900');
+                } else {
+                    hijriInfoEl.classList.add('border-blue-200', 'bg-blue-50', 'text-blue-900');
+                }
+            }
+
+            if (!serviceSel) return false;
+            const isOverride = !!(overrideCb && overrideCb.checked);
+            const prevValue = serviceSel.value;
+            const seasonalCodes = Array.isArray((config.hijri || {}).seasonalCodes)
+                ? config.hijri.seasonalCodes
+                : ['RAMADAN', 'QURBAN'];
+
+            Array.from(serviceSel.options).forEach(opt => {
+                const isSeasonal = seasonalCodes.includes(opt.value);
+                const isAllowed = !isSeasonal || info.allowed.includes(opt.value);
+                const keepSaved = preserveInitial && config.isEdit && opt.value === prevValue;
+                opt.disabled = !(isOverride || isAllowed || keepSaved);
+            });
+
+            if (!isOverride && !preserveInitial) {
+                const currentOpt = Array.from(serviceSel.options).find(o => o.value === prevValue);
+                const currentAllowed = currentOpt && !currentOpt.disabled;
+                if (forceDefaultSwitch || !currentAllowed) {
+                    const preferred = Array.from(serviceSel.options).find(o => o.value === info.defaultService && !o.disabled)
+                        || Array.from(serviceSel.options).find(o => !o.disabled);
+                    if (preferred && preferred.value !== prevValue) {
+                        serviceSel.value = preferred.value;
+                        return true;
+                    }
+                }
+            }
+            if (serviceHintEl) {
+                serviceHintEl.textContent = info.season === 'RAMADAN'
+                    ? 'Bulan Ramadan: Amaliyah Ramadan (Zakat Fitrah & Fidyah), ZISWAF, dan layanan tambahan tersedia.'
+                    : (info.season === 'QURBAN'
+                        ? "Bulan Dzulqa'dah/Dzulhijjah: Amaliyah Qurban, ZISWAF, dan layanan tambahan tersedia."
+                        : 'Bulan reguler: ZISWAF & layanan tambahan tersedia (Amaliyah Ramadan/Qurban mengikuti musim Hijriah).');
+            }
+            return false;
+        };
 
         const getService = () => (serviceSel ? serviceSel.value : 'ZISWAF');
         const getChannel = () => {
@@ -186,15 +352,32 @@
             head.append(title, rmBtn);
 
             const grid = document.createElement('div');
-            const descInp = document.createElement('input');
-            descInp.type = 'text';
-            descInp.name = 'items[' + idx + '][description]';
-            descInp.maxLength = 255;
-            descInp.className = inputCls;
-            descInp.value = data.description || '';
-            descInp.placeholder = ch === 'REGULAR'
-                ? 'Contoh: Donatur infaq Jumat, kelas 5A, dll.'
-                : 'Contoh: Atas nama keluarga / kelas, dll.';
+            const buildCampaignSelect = (selectedId) => {
+                const campSel = document.createElement('select');
+                campSel.name = 'items[' + idx + '][campaign_id]';
+                campSel.className = selectCls;
+                campSel.setAttribute('data-row-campaign', '1');
+                campSel.add(new Option('Tanpa campaign', ''));
+                const list = Array.isArray(config.campaigns) ? config.campaigns : [];
+                const selStr = String(selectedId || '');
+                list.forEach(cp => {
+                    const cpIdStr = String(cp.id);
+                    const cpSvc = String(cp.service_code || '').toUpperCase();
+                    const isSelected = selStr !== '' && selStr === cpIdStr;
+                    const matchesSvc = cpSvc === '' || cpSvc === 'ALL' || cpSvc === svc;
+                    const isActive = String(cp.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
+                    if ((isActive && matchesSvc) || isSelected) {
+                        const opt = new Option(cp.name, cpIdStr);
+                        if (cp.akad_item_code) {
+                            opt.setAttribute('data-akad-code', String(cp.akad_item_code));
+                        }
+                        if (isSelected) opt.selected = true;
+                        campSel.add(opt);
+                    }
+                });
+                return campSel;
+            };
+            const campSel = buildCampaignSelect(data.campaign_id || '');
 
             if (ch === 'LAZ') {
                 grid.className = 'grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.55fr)]';
@@ -229,7 +412,7 @@
 
                 grid.append(
                     createField('Pilihan Katalog Qurban *', catSel),
-                    createField('Campaign (Opsional)', descInp),
+                    createField('Campaign (Opsional)', campSel),
                     createField('Jumlah *', qtyInp)
                 );
                 card.append(head, grid, sub);
@@ -275,24 +458,50 @@
 
                 grid.append(
                     createField('Hewan Qurban *', animalSel),
-                    createField('Campaign (Opsional)', descInp),
+                    createField('Campaign (Opsional)', campSel),
                     createField('Harga per Ekor (Rp) *', priceInp),
                     createField('Jumlah *', qtyInp)
                 );
                 card.append(head, grid, sub);
             } else {
-                // ZISWAF (7 akad) / RAMADAN (9 akad) — exact 3-column layout matching screenshot!
+                // Regular services (ZISWAF, RAMADAN, and any dynamic DB services) — grouped by pillar
                 grid.className = 'grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1.05fr)_minmax(0,0.85fr)]';
                 const akadSel = document.createElement('select');
                 akadSel.name = 'items[' + idx + '][code]';
                 akadSel.className = selectCls;
+                akadSel.setAttribute('data-row-code', '1');
                 akadSel.required = true;
                 akadSel.add(new Option('Pilih Jenis Akad', ''));
-                const akadItems = (config.serviceItems && config.serviceItems[svc]) || {};
-                Object.entries(akadItems).forEach(([k, label]) => {
-                    const opt = new Option(label, k);
-                    if (String(data.code || '') === k) opt.selected = true;
-                    akadSel.add(opt);
+                const grouped = (config.serviceItemsGrouped && Array.isArray(config.serviceItemsGrouped[svc])) ? config.serviceItemsGrouped[svc] : [];
+                if (grouped.length > 0) {
+                    grouped.forEach(group => {
+                        const items = Array.isArray(group.items) ? group.items : [];
+                        if (items.length === 0) return;
+                        const og = document.createElement('optgroup');
+                        og.label = group.group_label || group.group_code || '';
+                        items.forEach(it => {
+                            const opt = new Option(it.name, it.code);
+                            if (String(data.code || '') === String(it.code)) opt.selected = true;
+                            og.appendChild(opt);
+                        });
+                        akadSel.appendChild(og);
+                    });
+                } else {
+                    const akadItems = (config.serviceItems && config.serviceItems[svc]) || {};
+                    Object.entries(akadItems).forEach(([k, label]) => {
+                        const opt = new Option(label, k);
+                        if (String(data.code || '') === k) opt.selected = true;
+                        akadSel.add(opt);
+                    });
+                }
+
+                // Auto-select specific akad when choosing a campaign that pins one (if akad not yet picked)
+                campSel.addEventListener('change', () => {
+                    const opt = campSel.selectedOptions && campSel.selectedOptions[0];
+                    const wantedAkad = opt ? String(opt.getAttribute('data-akad-code') || '').toUpperCase() : '';
+                    if (wantedAkad && !akadSel.value && Array.from(akadSel.options).some(o => o.value === wantedAkad)) {
+                        akadSel.value = wantedAkad;
+                    }
                 });
 
                 const amtInp = document.createElement('input');
@@ -306,7 +515,7 @@
                 amtInp.required = true;
 
                 grid.append(
-                    createField('Campaign (Opsional)', descInp),
+                    createField('Campaign (Opsional)', campSel),
                     createField('Jenis Akad *', akadSel),
                     createField('Nominal Setoran (Rp) *', amtInp)
                 );
@@ -331,7 +540,7 @@
                     ? (getChannel() === 'LAZ'
                         ? 'Pilih paket hewan dari katalog resmi Qurban LAZ (100% dikelola LAZ).'
                         : 'Catat jenis hewan, harga per ekor, dan jumlah ekor (tanpa % LAZ saat input).')
-                    : 'Tambahkan item setoran dengan uraian keterangan, jenis akad, dan nominal penuh ke LAZ (tanpa % LAZ).';
+                    : 'Tambahkan item setoran dengan pilihan campaign (opsional), jenis akad, dan nominal penuh ke LAZ (tanpa % LAZ).';
             }
             rowsWrap.replaceChildren();
             rowSeq = 0;
@@ -341,6 +550,20 @@
 
         if (addBtn) {
             addBtn.addEventListener('click', () => addRow({}));
+        }
+        if (dateInp) {
+            dateInp.addEventListener('change', () => {
+                if (syncHijriSeason(true, false)) {
+                    rebuildRows([]);
+                }
+            });
+        }
+        if (overrideCb) {
+            overrideCb.addEventListener('change', () => {
+                if (syncHijriSeason(false, false)) {
+                    rebuildRows([]);
+                }
+            });
         }
         if (serviceSel) {
             serviceSel.addEventListener('change', () => rebuildRows([]));
@@ -359,6 +582,7 @@
             if (submitBtn) submitBtn.disabled = true;
         });
 
+        syncHijriSeason(false, !!config.isEdit);
         rebuildRows(config.initialRows);
     }
 

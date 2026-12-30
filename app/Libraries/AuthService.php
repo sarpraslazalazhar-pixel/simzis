@@ -178,23 +178,24 @@ class AuthService
 
         foreach ($assignments as $a) {
             $roleCode  = (string) ($a['role_code'] ?? '');
+            $scopeMode = (string) ($a['role_scope_mode'] ?? '');
             $scopeType = strtoupper((string) ($a['scope_type'] ?? ''));
 
             // Fail closed if a DB assignment carries a disallowed scope for this role.
-            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType)) {
+            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType, $scopeMode)) {
                 continue;
             }
 
             $roleCodes[] = $roleCode;
             $roleNames[] = $a['role_name'];
 
-            if ($customDecoded !== null && in_array($roleCode, [PermissionCatalog::ROLE_ADMIN_LAZ, PermissionCatalog::ROLE_KOORDINATOR_REGIONAL], true)) {
+            if ($customDecoded !== null && $roleCode !== PermissionCatalog::ROLE_SUPER_ADMIN && $roleCode !== PermissionCatalog::ROLE_MPZ) {
                 $rawPerms = $customDecoded;
             } else {
                 $decoded  = json_decode((string) $a['permissions_json'], true);
                 $rawPerms = is_array($decoded) ? $decoded : [];
             }
-            foreach (PermissionCatalog::sanitizeRuntimePermissions($roleCode, $rawPerms) as $perm) {
+            foreach (PermissionCatalog::sanitizeRuntimePermissions($roleCode, $rawPerms, $scopeMode) as $perm) {
                 $permissions[$perm] = true;
             }
 
@@ -317,19 +318,20 @@ class AuthService
 
         foreach ($user['assignments'] as $assignment) {
             $roleCode  = (string) ($assignment['role_code'] ?? '');
+            $scopeMode = (string) ($assignment['role_scope_mode'] ?? '');
             $scopeType = strtoupper((string) ($assignment['scope_type'] ?? ''));
 
-            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType)) {
+            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType, $scopeMode)) {
                 continue;
             }
 
-            if ($customDecoded !== null && in_array($roleCode, [PermissionCatalog::ROLE_ADMIN_LAZ, PermissionCatalog::ROLE_KOORDINATOR_REGIONAL], true)) {
+            if ($customDecoded !== null && $roleCode !== PermissionCatalog::ROLE_SUPER_ADMIN && $roleCode !== PermissionCatalog::ROLE_MPZ) {
                 $rawPerms = $customDecoded;
             } else {
                 $decoded  = json_decode((string) $assignment['permissions_json'], true);
                 $rawPerms = is_array($decoded) ? $decoded : [];
             }
-            $perms = PermissionCatalog::sanitizeRuntimePermissions($roleCode, $rawPerms);
+            $perms = PermissionCatalog::sanitizeRuntimePermissions($roleCode, $rawPerms, $scopeMode);
             if (! in_array($permission, $perms, true)) {
                 continue;
             }
@@ -459,24 +461,38 @@ class AuthService
      *
      * @return list<int>|null
      */
-    public function accessibleRegionIds(string $permission = 'groups.read'): ?array
+    public function accessibleRegionIds(string $permission = 'mpz.read'): ?array
     {
         $user = $this->currentUser();
         if ($user === null) {
             return [];
         }
 
+        $customDecoded = null;
+        if (! empty($user['custom_permissions_json']) && is_string($user['custom_permissions_json'])) {
+            $parsed = json_decode($user['custom_permissions_json'], true);
+            if (is_array($parsed)) {
+                $customDecoded = $parsed;
+            }
+        }
+
         $regionIds = [];
         foreach ($user['assignments'] as $assignment) {
             $roleCode  = (string) ($assignment['role_code'] ?? '');
+            $scopeMode = (string) ($assignment['role_scope_mode'] ?? '');
             $scopeType = strtoupper((string) ($assignment['scope_type'] ?? ''));
 
-            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType)) {
+            if (! PermissionCatalog::isScopeAllowedForRole($roleCode, $scopeType, $scopeMode)) {
                 continue;
             }
 
-            $decoded = json_decode((string) $assignment['permissions_json'], true);
-            $perms   = PermissionCatalog::sanitizeRuntimePermissions($roleCode, is_array($decoded) ? $decoded : []);
+            if ($customDecoded !== null && $roleCode !== PermissionCatalog::ROLE_SUPER_ADMIN && $roleCode !== PermissionCatalog::ROLE_MPZ) {
+                $rawPerms = $customDecoded;
+            } else {
+                $decoded  = json_decode((string) $assignment['permissions_json'], true);
+                $rawPerms = is_array($decoded) ? $decoded : [];
+            }
+            $perms = PermissionCatalog::sanitizeRuntimePermissions($roleCode, $rawPerms, $scopeMode);
             if (! in_array($permission, $perms, true)) {
                 continue;
             }
@@ -514,10 +530,11 @@ class AuthService
     private function loadActiveAssignments(int $userId): array
     {
         $today = date('Y-m-d');
-        $db    = Database::connect();
+        $db        = Database::connect();
+        $scopeCol  = $db->fieldExists('scope_mode', 'roles') ? 'r.scope_mode AS role_scope_mode,' : "'GLOBAL' AS role_scope_mode,";
 
         return $db->table('user_role_assignments ura')
-            ->select('ura.*, r.code AS role_code, r.name AS role_name, r.permissions_json, g.name AS group_name, rg.name AS region_name')
+            ->select("ura.*, r.code AS role_code, r.name AS role_name, {$scopeCol} r.permissions_json, g.name AS group_name, rg.name AS region_name", false)
             ->join('roles r', 'r.id = ura.role_id')
             ->join('mpz_groups g', 'g.id = ura.scope_group_id', 'left')
             ->join('regions rg', 'rg.id = ura.scope_region_id', 'left')

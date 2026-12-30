@@ -2,7 +2,7 @@
     document.documentElement.classList.add('js');
 
     const CSRF_INPUT_NAME = 'csrf_mpz_token';
-    const APP_ASSET_VERSION = '4.9-9.11-3-3';
+    const APP_ASSET_VERSION = '4.15-9.15-7-4';
     const SIDEBAR_COLLAPSE_KEY = 'mpz_sidebar_collapsed';
     let lastDialogTrigger = null;
     let sidebarTipEl = null;
@@ -289,6 +289,40 @@
             syncScope();
         });
 
+        scope.querySelectorAll('[data-region-units-form]').forEach(function (formEl) {
+            if (formEl.dataset.regionUnitsBound) {
+                return;
+            }
+            formEl.dataset.regionUnitsBound = '1';
+            const searchEl = formEl.querySelector('[data-region-unit-search]');
+            const countEl = formEl.querySelector('[data-region-unit-count]');
+            const items = formEl.querySelectorAll('[data-region-unit-item]');
+            const syncCount = function () {
+                if (countEl) {
+                    countEl.textContent = String(formEl.querySelectorAll('[data-region-unit-check]:checked').length);
+                }
+            };
+            if (searchEl) {
+                searchEl.addEventListener('input', function () {
+                    const q = searchEl.value.trim().toLowerCase();
+                    items.forEach(function (row) {
+                        const hay = row.getAttribute('data-search') || '';
+                        row.classList.toggle('hidden', q !== '' && hay.indexOf(q) === -1);
+                    });
+                });
+            }
+            formEl.addEventListener('change', function (e) {
+                if (e.target && e.target.matches('[data-region-unit-check]')) {
+                    const row = e.target.closest('[data-region-unit-item]');
+                    if (row) {
+                        row.classList.toggle('bg-soft-blue/40', e.target.checked);
+                    }
+                    syncCount();
+                }
+            });
+            syncCount();
+        });
+
         scope.querySelectorAll('[data-school-aff-select]').forEach(function (sel) {
             if (sel.dataset.schoolAffBound) {
                 return;
@@ -382,16 +416,20 @@
             const koordSelect = form.querySelector('[data-koord-unit-select]');
             const rows = Array.from(form.querySelectorAll('[data-menu-row]'));
 
-            const getRoleCode = function () {
+            const getRoleMeta = function () {
                 if (!roleSelect) {
-                    return '';
+                    return { code: '', scope: 'GLOBAL' };
                 }
                 const val = roleSelect.value || '';
                 const opt = val !== ''
                     ? roleSelect.querySelector('option[value="' + CSS.escape(val) + '"]')
                     : roleSelect.options[roleSelect.selectedIndex];
-                return opt ? (opt.getAttribute('data-role-code') || '') : '';
+                const code = opt ? (opt.getAttribute('data-role-code') || '') : '';
+                const scopeAttr = opt ? (opt.getAttribute('data-role-scope') || '') : '';
+                const scope = scopeAttr !== '' ? scopeAttr.toUpperCase() : (code === 'koordinator_regional' ? 'REGIONAL' : 'GLOBAL');
+                return { code, scope };
             };
+            const koordRegionSelect = form.querySelector('[data-koord-region-select]');
 
             const applyModes = function (modesMap) {
                 const map = modesMap && typeof modesMap === 'object' ? modesMap : {};
@@ -415,9 +453,10 @@
             };
 
             const syncRoleAccess = function (shouldApplyDefaults) {
-                const roleCode = getRoleCode();
+                const roleMeta = getRoleMeta();
+                const roleCode = roleMeta.code;
                 const isSuper = roleCode === 'super_admin';
-                const isKoord = roleCode === 'koordinator_regional';
+                const isKoord = roleMeta.scope === 'REGIONAL' || roleCode === 'koordinator_regional';
 
                 if (shouldApplyDefaults && roleDefaults[roleCode]) {
                     applyModes(roleDefaults[roleCode]);
@@ -435,13 +474,18 @@
                 if (koordWrap) {
                     koordWrap.classList.toggle('hidden', !isKoord);
                 }
+                if (koordRegionSelect) {
+                    koordRegionSelect.disabled = !isKoord;
+                    if (koordRegionSelect.tomselect) {
+                        if (isKoord) {
+                            koordRegionSelect.tomselect.enable();
+                        } else {
+                            koordRegionSelect.tomselect.disable();
+                        }
+                    }
+                }
                 if (koordSelect) {
                     koordSelect.disabled = !isKoord;
-                    if (isKoord) {
-                        koordSelect.dataset.mpzRequired = '1';
-                    } else {
-                        delete koordSelect.dataset.mpzRequired;
-                    }
                     if (koordSelect.tomselect) {
                         if (isKoord) {
                             koordSelect.tomselect.enable();
@@ -505,6 +549,52 @@
             }
 
             syncRoleAccess(false);
+        });
+
+        scope.querySelectorAll('[data-rule-scope-select]').forEach(function (sel) {
+            if (sel.dataset.ruleScopeBound) {
+                return;
+            }
+            sel.dataset.ruleScopeBound = '1';
+            const prefix = sel.getAttribute('data-rule-scope-select') || '';
+            const matrix = scope.querySelector('[data-rules-matrix="' + CSS.escape(prefix) + '"]');
+            if (!matrix) {
+                return;
+            }
+            const syncRuleScope = function () {
+                const mode = String(sel.value || 'GLOBAL').toUpperCase();
+                matrix.querySelectorAll('[data-rule-row]').forEach(function (row) {
+                    const superOnly = row.getAttribute('data-super-only') === '1';
+                    const koordOk = row.getAttribute('data-koord-ok') === '1';
+                    const unitOk = row.getAttribute('data-unit-ok') === '1';
+                    const hasRead = row.getAttribute('data-has-read') === '1';
+                    const hasManage = row.getAttribute('data-has-manage') === '1';
+                    const noneR = row.querySelector('input[data-rule-mode="none"]');
+                    const readR = row.querySelector('input[data-rule-mode="read"]');
+                    const manageR = row.querySelector('input[data-rule-mode="manage"]');
+                    if (noneR) {
+                        noneR.disabled = superOnly;
+                    }
+                    if (readR) {
+                        readR.disabled = superOnly || !hasRead || (mode === 'REGIONAL' && !koordOk) || (mode === 'UNIT' && !unitOk);
+                    }
+                    if (manageR) {
+                        manageR.disabled = superOnly || !hasManage || mode === 'REGIONAL' || (mode === 'UNIT' && !unitOk);
+                    }
+                    if (readR && readR.checked && readR.disabled && noneR) {
+                        noneR.checked = true;
+                    }
+                    if (manageR && manageR.checked && manageR.disabled) {
+                        if (readR && !readR.disabled) {
+                            readR.checked = true;
+                        } else if (noneR) {
+                            noneR.checked = true;
+                        }
+                    }
+                });
+            };
+            sel.addEventListener('change', syncRuleScope);
+            syncRuleScope();
         });
 
         scope.querySelectorAll('[data-percent-bps-form]').forEach(function (form) {
@@ -875,11 +965,33 @@
             const schoolRadios = container.querySelectorAll('input[data-mitra-school-radio]');
             const schoolSelect = container.querySelector('[data-mitra-school-level]');
             const categorySelect = container.querySelector('[data-mitra-category-select]');
+            const schoolAutofillWrap = container.querySelector('[data-mitra-school-autofill-wrap]');
+            const schoolPicker = container.querySelector('[data-mitra-school-picker]');
+            const channelHidden = container.querySelector('[data-mitra-channel-hidden]');
+            const externalPanel = container.querySelector('[data-mitra-external-panel]');
+            const externalChRadios = container.querySelectorAll('input[data-mitra-external-channel="1"]');
+            const singleExtChannelId = container.getAttribute('data-single-external-channel-id') || '';
             const nameLabel = container.querySelector('[data-mitra-name-label]');
             const nameInput = container.querySelector('[data-mitra-name-input]');
             const affRadios = container.querySelectorAll('input[name="affiliation_type"]');
             const internalPanel = container.querySelector('[data-mitra-internal-panel]');
             const internalRadios = container.querySelectorAll('input[name="internal_type"]');
+
+            const setSelectControl = function (el, val) {
+                if (!el) {
+                    return;
+                }
+                const next = val === null || val === undefined ? '' : String(val);
+                if (el.tomselect) {
+                    if (next === '') {
+                        el.tomselect.clear(true);
+                    } else {
+                        el.tomselect.setValue(next, true);
+                    }
+                } else {
+                    el.value = next;
+                }
+            };
 
             const syncLeaderFromOption = function (opt) {
                 if (!form || !opt) {
@@ -973,11 +1085,14 @@
 
                 applyNameMeta(nameLabelText, namePh);
                 syncLeaderFromOption(selectedOpt);
+                const entityGroup = selectedOpt ? (selectedOpt.getAttribute('data-entity-group') || '') : '';
+                if (schoolAutofillWrap) {
+                    schoolAutofillWrap.hidden = entityGroup !== 'PENDIDIKAN_AL_AZHAR';
+                }
                 if (selectedOpt && form) {
-                    const group = selectedOpt.getAttribute('data-entity-group') || '';
                     form.querySelectorAll('[data-meta-group]').forEach(function (el) {
                         const groups = (el.getAttribute('data-meta-group') || '').split(',');
-                        el.classList.toggle('is-hidden', groups.indexOf(group) === -1 && group !== '');
+                        el.classList.toggle('is-hidden', groups.indexOf(entityGroup) === -1 && entityGroup !== '');
                     });
                 }
             };
@@ -997,18 +1112,46 @@
                     internalPanel.hidden = !isInternal;
                 }
 
+                let selectedChannelId = '';
                 internalRadios.forEach(function (radio) {
                     radio.disabled = !isInternal;
                     radio.required = isInternal;
                     if (!isInternal) {
                         radio.checked = false;
                         radio.removeAttribute('aria-invalid');
+                    } else if (radio.checked) {
+                        selectedChannelId = radio.getAttribute('data-channel-id') || '';
                     }
                     const card = radio.closest('.mpz-seg-radio');
                     if (card) {
                         card.classList.toggle('is-selected', isInternal && radio.checked);
                     }
                 });
+
+                const hasMultiExt = externalChRadios.length > 1;
+                if (externalPanel) {
+                    externalPanel.hidden = isInternal || !hasMultiExt;
+                }
+                externalChRadios.forEach(function (radio) {
+                    radio.disabled = isInternal || !hasMultiExt;
+                    radio.required = !isInternal && hasMultiExt;
+                    if (isInternal) {
+                        radio.checked = false;
+                    } else if (radio.checked) {
+                        selectedChannelId = radio.value || '';
+                    }
+                    const card = radio.closest('.mpz-seg-radio');
+                    if (card) {
+                        card.classList.toggle('is-selected', !isInternal && radio.checked);
+                    }
+                });
+
+                if (!isInternal && !hasMultiExt) {
+                    selectedChannelId = singleExtChannelId;
+                }
+                if (channelHidden) {
+                    channelHidden.value = selectedChannelId;
+                }
             };
 
             primaryRadios.forEach(function (radio) {
@@ -1057,10 +1200,52 @@
                 categorySelect.addEventListener('change', syncFromCategorySelect);
             }
 
+            if (schoolPicker) {
+                schoolPicker.addEventListener('change', function () {
+                    const opt = schoolPicker.selectedIndex >= 0 ? schoolPicker.options[schoolPicker.selectedIndex] : null;
+                    if (!opt || !opt.value) {
+                        return;
+                    }
+                    const sName = opt.getAttribute('data-name') || '';
+                    const sProv = opt.getAttribute('data-province') || '';
+                    const sCity = opt.getAttribute('data-city') || '';
+                    const sAddr = opt.getAttribute('data-address') || '';
+                    const sPhone = opt.getAttribute('data-phone') || '';
+                    const sEmail = opt.getAttribute('data-email') || '';
+
+                    if (nameInput && sName) {
+                        nameInput.value = sName;
+                    }
+                    const addrEl = container.querySelector('textarea[name="address"]');
+                    if (addrEl && sAddr) {
+                        addrEl.value = sAddr;
+                    }
+                    const phoneEl = container.querySelector('input[name="phone"]');
+                    if (phoneEl && sPhone) {
+                        phoneEl.value = sPhone;
+                    }
+                    const emailEl = container.querySelector('input[name="email"]');
+                    if (emailEl && sEmail) {
+                        emailEl.value = sEmail;
+                    }
+                    if (typeof container._hydrateWilayah === 'function' && (sProv || sCity)) {
+                        container._hydrateWilayah({
+                            province: sProv,
+                            city: sCity,
+                            district: '',
+                            subdistrict: '',
+                        });
+                    }
+                });
+            }
+
             affRadios.forEach(function (radio) {
                 radio.addEventListener('change', syncAffiliation);
             });
             internalRadios.forEach(function (radio) {
+                radio.addEventListener('change', syncAffiliation);
+            });
+            externalChRadios.forEach(function (radio) {
                 radio.addEventListener('change', syncAffiliation);
             });
 
@@ -2538,6 +2723,8 @@
 
                 const dupBox = dialog.querySelector('[data-ps-dup-box]');
                 const dupInput = dialog.querySelector('[data-ps-dup-id]');
+                const chanSel = dialog.querySelector('#ps_channel_id');
+                const regSel = dialog.querySelector('#ps_region_id');
                 const affSel = dialog.querySelector('#ps_aff');
                 const intSel = dialog.querySelector('#ps_internal_type');
                 const createFields = dialog.querySelector('[data-ps-create-fields]');
@@ -2546,6 +2733,13 @@
                     const isLink = dupId !== '' && checked && checked.value === 'link';
                     if (createFields) {
                         createFields.classList.toggle('hidden', isLink);
+                    }
+                    if (chanSel) {
+                        chanSel.required = !isLink;
+                        chanSel.disabled = isLink;
+                    }
+                    if (regSel) {
+                        regSel.disabled = isLink;
                     }
                     if (affSel) {
                         affSel.required = !isLink;
@@ -2572,6 +2766,22 @@
                     }
                 });
 
+                if (regSel) {
+                    const schRegId = schPartnerTrigger.getAttribute('data-school-region-id') || '0';
+                    regSel.value = Array.from(regSel.options).some(function (o) { return o.value === schRegId; }) ? schRegId : '0';
+                }
+                if (chanSel) {
+                    if (grp === 'YPI Al Azhar') {
+                        const mitraOpt = Array.from(chanSel.options).find(function (o) {
+                            return (o.getAttribute('data-code') || '').toUpperCase() === 'INTERNAL_MITRA';
+                        }) || Array.from(chanSel.options).find(function (o) {
+                            return (o.getAttribute('data-parent-type') || '').toUpperCase() === 'INTERNAL';
+                        });
+                        chanSel.value = mitraOpt ? mitraOpt.value : '';
+                    } else {
+                        chanSel.value = '';
+                    }
+                }
                 if (affSel) {
                     if (grp === 'YPI Al Azhar') {
                         affSel.value = 'INTERNAL';
@@ -2629,6 +2839,10 @@
                 });
                 if (cntEl) {
                     cntEl.textContent = String(ids.length);
+                }
+                const bulkChanSel = dialog.querySelector('#bulk_ps_channel_id');
+                if (bulkChanSel) {
+                    bulkChanSel.value = '';
                 }
                 const affSel = dialog.querySelector('#bulk_ps_aff');
                 if (affSel) {
@@ -2740,6 +2954,30 @@
                     }
                 } catch (e) {
                     parsedIds = [];
+                }
+
+                let parsedRegIds = [];
+                try {
+                    const rawRegIds = JSON.parse(userEditTrigger.getAttribute('data-region-ids') || '[]');
+                    if (Array.isArray(rawRegIds)) {
+                        parsedRegIds = rawRegIds.map(String);
+                    }
+                } catch (e) {
+                    parsedRegIds = [];
+                }
+
+                const regSel = dialog.querySelector('#edit_koord_regions');
+                if (regSel) {
+                    if (regSel.tomselect) {
+                        regSel.tomselect.clear(true);
+                        if (parsedRegIds.length > 0) {
+                            regSel.tomselect.setValue(parsedRegIds, true);
+                        }
+                    } else {
+                        Array.from(regSel.options).forEach(function (o) {
+                            o.selected = parsedRegIds.indexOf(o.value) !== -1;
+                        });
+                    }
                 }
 
                 const unitSel = dialog.querySelector('#edit_usr_units, #edit_koord_units');
@@ -2882,12 +3120,26 @@
                 }
 
                 const aff = (mpzEditTrigger.getAttribute('data-affiliation') || 'INTERNAL').toUpperCase();
+                const chanId = (mpzEditTrigger.getAttribute('data-channel-id') || '').trim();
                 dialog.querySelectorAll('input[name="affiliation_type"]').forEach(function (radio) {
                     radio.checked = radio.value === aff;
                 });
                 const internalType = (mpzEditTrigger.getAttribute('data-internal-type') || '').toUpperCase();
-                dialog.querySelectorAll('input[name="internal_type"]').forEach(function (radio) {
-                    radio.checked = aff === 'INTERNAL' && radio.value === internalType;
+                const intRadios = Array.from(dialog.querySelectorAll('input[name="internal_type"]'));
+                const matchedExactInt = chanId && intRadios.some(function (r) {
+                    return (r.getAttribute('data-channel-id') || '') === chanId;
+                });
+                intRadios.forEach(function (radio) {
+                    if (aff !== 'INTERNAL') {
+                        radio.checked = false;
+                    } else if (matchedExactInt) {
+                        radio.checked = (radio.getAttribute('data-channel-id') || '') === chanId;
+                    } else {
+                        radio.checked = radio.value === internalType;
+                    }
+                });
+                dialog.querySelectorAll('input[data-mitra-external-channel="1"]').forEach(function (radio) {
+                    radio.checked = aff === 'EXTERNAL' && radio.value === chanId;
                 });
 
                 const mitraContainer = dialog.querySelector('[data-mpz-mitra-controller]');
@@ -2930,8 +3182,11 @@
                 form.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
                     box.checked = false;
                 });
-                form.querySelectorAll('input[name$="_primary_group"], input[data-mitra-school-radio], input[name="internal_type"]').forEach(function (radio) {
+                form.querySelectorAll('input[name$="_primary_group"], input[data-mitra-school-radio], input[name="internal_type"], input[data-mitra-external-channel="1"]').forEach(function (radio) {
                     radio.checked = false;
+                });
+                form.querySelectorAll('input[data-mitra-channel-hidden="1"]').forEach(function (inp) {
+                    inp.value = '';
                 });
                 form.querySelectorAll('input[name="affiliation_type"]').forEach(function (radio) {
                     radio.checked = radio.value === 'INTERNAL';

@@ -19,11 +19,11 @@ if ($shellClass === '') {
     <?php if (! empty($loadTomSelect)): ?>
         <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select/tom-select.min.css?v=2.7.0') ?>">
     <?php endif; ?>
-    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.9') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.15') ?>">
     <?php if (! empty($loadTomSelect)): ?>
         <script src="<?= base_url('assets/vendor/tom-select/tom-select.complete.min.js?v=2.7.0') ?>" defer></script>
     <?php endif; ?>
-    <script src="<?= base_url('assets/js/app.js?v=9.11') ?>" defer></script>
+    <script src="<?= base_url('assets/js/app.js?v=9.14') ?>" defer></script>
 </head>
 <body class="auth-body<?= $bodyExtra !== '' ? ' ' . esc($bodyExtra) : '' ?>">
     <a class="skip-link" href="#main-content">Lompat ke konten utama</a>

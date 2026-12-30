@@ -57,7 +57,7 @@ $selectTw  = 'h-11 w-full rounded-[10px] border border-slate-300 bg-white pl-3 p
                                     <input type="checkbox" name="deposit_ids[]" value="<?= $did ?>" checked data-refund-dep-check="<?= $did ?>" class="h-4 w-4 accent-royal-blue">
                                 <?php endif; ?>
                                 <span>
-                                    <strong class="text-sm text-midnight">Setoran #<?= $did ?> · <?= esc(Policy::SERVICES[$dep['service_code']] ?? $dep['service_code']) ?></strong>
+                                    <strong class="text-sm text-midnight">Setoran #<?= $did ?> · <?= esc(Policy::serviceLabel((string) $dep['service_code'])) ?></strong>
                                     <span class="ml-2 text-xs text-slate-600"><?= esc(mpz_format_date($dep['deposit_date'])) ?></span>
                                 </span>
                             </label>
@@ -93,6 +93,9 @@ $selectTw  = 'h-11 w-full rounded-[10px] border border-slate-300 bg-white pl-3 p
                                             <td class="px-4 py-2.5">
                                                 <div class="flex flex-wrap items-center gap-1.5">
                                                     <span class="font-semibold text-midnight"><?= esc($ln['item_name']) ?></span>
+                                                    <?php if (! empty($ln['campaign_name'])): ?>
+                                                        <span class="rounded-full bg-soft-blue px-2 py-0.5 text-[0.65rem] font-semibold text-royal-blue"><?= esc($ln['campaign_name']) ?></span>
+                                                    <?php endif; ?>
                                                     <span data-custom-badge class="hidden rounded bg-warn-bg px-1.5 py-0.5 text-[0.65rem] font-semibold text-warn-ink">Custom</span>
                                                 </div>
                                                 <?php if (! empty($ln['description'])): ?>

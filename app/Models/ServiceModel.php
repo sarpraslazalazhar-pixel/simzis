@@ -14,6 +14,8 @@ class ServiceModel extends Model
         'code',
         'name',
         'description',
+        'segment_type',
+        'is_system',
         'is_active',
         'sort_order',
     ];

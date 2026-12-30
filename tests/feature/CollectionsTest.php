@@ -180,7 +180,6 @@ final class CollectionsTest extends CIUnitTestCase
         $this->send($this->pic, 'penghimpunan/input', $this->payload($this->other))->assertStatus(403);
         $this->send($this->pic, "penghimpunan/$own/edit", $this->payload($this->other))->assertStatus(403);
         $this->send($this->pic, "penghimpunan/$own/verifikasi", ['status' => 'APPROVED'])->assertStatus(403);
-        $this->send($this->pic, 'program/perjanjian', [])->assertStatus(403);
 
         // Filter assertion scoped to table body (popup dropdown intentionally lists all active units).
         $filter = $this->withSession($this->admin)->get('penghimpunan/riwayat?affiliation=EXTERNAL&service=ZISWAF&from=2026-11-01&until=2026-11-30&q=Lain');
@@ -221,11 +220,12 @@ final class CollectionsTest extends CIUnitTestCase
         $this->assertSame('Infaq Jumat', $lines[1]['description']);
         $this->assertSame(2000, (int) $lines[1]['default_bps']);
 
-        // Qurban MPZ works in Stage 1 without any prior agreement.
+        // Qurban MPZ works in Stage 1 without any prior agreement (date inside Dzulhijjah 1447 H).
         $qId = $this->submit($this->unit, $this->pic, [
-            'service' => 'QURBAN',
-            'channel' => 'MPZ',
-            'items'   => [
+            'service'      => 'QURBAN',
+            'channel'      => 'MPZ',
+            'deposit_date' => '2026-05-20',
+            'items'        => [
                 ['code' => 'KAMBING', 'price' => '2500000', 'qty' => '2', 'description' => 'Titipan qurban guru'],
             ],
         ]);
@@ -248,15 +248,16 @@ final class CollectionsTest extends CIUnitTestCase
         ]);
 
         // Seed active Qurban catalog item for LAZ channel.
-        $this->send($this->super, 'program/katalog-qurban', [
+        $this->send($this->super, 'master/akad/katalog-qurban', [
             'animal' => 'SAPI', 'zone' => 'Uji', 'variant' => 'A', 'unit_label' => 'Ekor',
             'price_rp' => '25000000', 'is_active' => '1',
         ])->assertRedirect();
         $cat = $this->db->table('qurban_catalog')->get()->getRowArray();
         $idLaz = $this->submit($this->unit, $this->admin, [
-            'service' => 'QURBAN',
-            'channel' => 'LAZ',
-            'items'   => [['catalog_id' => (string) $cat['id'], 'qty' => '1', 'description' => 'Sapi kolektif']],
+            'service'      => 'QURBAN',
+            'channel'      => 'LAZ',
+            'deposit_date' => '2026-05-20',
+            'items'        => [['catalog_id' => (string) $cat['id'], 'qty' => '1', 'description' => 'Sapi kolektif']],
         ]);
 
         // Verification UI exposes only Setuju and Tolak (no Minta Revisi).
@@ -549,17 +550,17 @@ final class CollectionsTest extends CIUnitTestCase
 
     public function testQurbanCatalogAndLocalCalculation(): void
     {
-        $this->send($this->admin, 'program/katalog-qurban', [
+        $this->send($this->admin, 'master/akad/katalog-qurban', [
             'animal' => 'SAPI', 'zone' => 'Uji', 'variant' => 'A', 'unit_label' => 'Ekor',
             'price_rp' => '25000000', 'is_active' => '1',
         ])->assertStatus(403);
-        $this->send($this->super, 'program/katalog-qurban', [
+        $this->send($this->super, 'master/akad/katalog-qurban', [
             'animal' => 'SAPI', 'zone' => 'Uji', 'variant' => 'A', 'unit_label' => 'Ekor',
             'price_rp' => '25000000', 'is_active' => '1',
         ])->assertRedirect();
         $item  = $this->db->table('qurban_catalog')->get()->getRowArray();
         $input = [$item['id'] => ['price' => '25000000', 'qty' => '2']];
-        $id    = $this->submit($this->unit, $this->admin, ['service' => 'QURBAN', 'channel' => 'LAZ', 'items' => $input]);
+        $id    = $this->submit($this->unit, $this->admin, ['service' => 'QURBAN', 'channel' => 'LAZ', 'deposit_date' => '2026-05-20', 'items' => $input]);
         // Stage 1 leaves laz_rp & return_rp null; Stage 2 approval freezes 100% LAZ.
         $this->assertNull($this->row($id)['laz_rp']);
         $this->send($this->admin, "penghimpunan/$id/verifikasi", ['status' => 'APPROVED', 'revision' => '1'])->assertRedirect();
@@ -589,9 +590,8 @@ final class CollectionsTest extends CIUnitTestCase
         $this->assertSame(1250, Policy::parsePercentToBps('12,5'));
         $this->assertSame(10000, Policy::parsePercentToBps('100%'));
 
-        $this->withSession($this->admin)->get('program/layanan')->assertDontSee('Fidyah');
-        $this->withSession($this->admin)->get('program/perjanjian')->assertOK();
-        $this->withSession($this->admin)->get('program/katalog-qurban')->assertOK();
+        $this->withSession($this->admin)->get('master/akad?tab=qurban')->assertOK();
+        $this->withSession($this->admin)->get('program/katalog-qurban')->assertRedirectTo('/master/akad?tab=qurban');
 
         $lines = Policy::lines('RAMADAN', 'REGULAR', ['FIDYAH' => '5000', 'ZAKAT_FITRAH' => '40000']);
         $calc  = Policy::calculate($lines, 'REGULAR', ['id' => 3, 'rates' => ['FIDYAH' => 10000, 'ZAKAT_FITRAH' => 0]]);
@@ -606,6 +606,64 @@ final class CollectionsTest extends CIUnitTestCase
         }
         $this->expectException(InvalidArgumentException::class);
         Policy::calculate([], 'MPZ', ['allow_local' => false]);
+    }
+
+    public function testHijriSeasonEnforcementAndAdminOverride(): void
+    {
+        // Non-admin PIC can submit RAMADAN on Kemenag RI Ramadan date (2026-03-05).
+        $ramId = $this->submit($this->unit, $this->pic, [
+            'service'      => 'RAMADAN',
+            'deposit_date' => '2026-03-05',
+            'items'        => [['code' => 'ZAKAT_FITRAH', 'amount' => '150000', 'description' => 'Fitrah kelas 3']],
+        ]);
+        $this->assertSame('RAMADAN', $this->row($ramId)['service_code']);
+
+        // Non-admin PIC cannot submit RAMADAN on Syawal / Rajab date (2026-03-21 = 1 Syawal 1447 H).
+        try {
+            (new DepositService(new AuditService(), ['id' => $this->pic['user_id']]))->save([
+                'service'      => 'RAMADAN',
+                'deposit_date' => '2026-03-21',
+                'items'        => [['code' => 'ZAKAT_FITRAH', 'amount' => '150000']],
+            ] + $this->payload($this->unit), null, $this->mockProof('application/pdf', false), false);
+            $this->fail('Seharusnya menolak Amaliyah Ramadan di luar bulan Ramadan.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringContainsString('1 Syawal 1447 H', $e->getMessage());
+        }
+
+        // Admin with collections.manage may override manually and audit records manual_service_override.
+        $overrideId = (new DepositService(new AuditService(), ['id' => $this->admin['user_id']]))->save([
+            'service'                 => 'RAMADAN',
+            'deposit_date'            => '2026-12-29',
+            'manual_service_override' => '1',
+            'items'                   => [['code' => 'ZAKAT_FITRAH', 'amount' => '100000']],
+        ] + $this->payload($this->unit), null, $this->mockProof(), true);
+        $this->assertSame('RAMADAN', $this->row($overrideId)['service_code']);
+        $audit = $this->db->table('audit_events')
+            ->where(['action' => 'DEPOSIT_SUBMITTED', 'entity_id' => (string) $overrideId])
+            ->get()
+            ->getRowArray();
+        $this->assertNotNull($audit);
+        $this->assertStringContainsString('manual_service_override', (string) ($audit['metadata_json'] ?? ''));
+
+        // Akad Master rejects moving ZAKAT_FITRAH into ZISWAF.
+        $fitrah = $this->db->table('akad_items')->where('code', 'ZAKAT_FITRAH')->get()->getRowArray();
+        $this->assertNotNull($fitrah);
+        $this->send($this->super, 'master/akad/' . (int) $fitrah['id'] . '/update', [
+            'name'                => 'Zakat Fitrah',
+            'group_code'          => 'ZAKAT',
+            'service_code'        => 'ZISWAF',
+            'default_laz_percent' => '0',
+            'sort_order'          => '10',
+        ])->assertRedirect();
+        $this->assertSame('RAMADAN', $this->db->table('akad_items')->where('id', $fitrah['id'])->get()->getRowArray()['service_code']);
+
+        // Master Akad ZISWAF tab hides Zakat Fitrah; Ramadan tab displays it.
+        $ziswafTab = $this->withSession($this->admin)->get('master/akad?layanan=ziswaf');
+        $ziswafTab->assertOK();
+        $ziswafTab->assertDontSee('Zakat Fitrah', 'tbody');
+        $ramTab = $this->withSession($this->admin)->get('master/akad?layanan=ramadan');
+        $ramTab->assertOK();
+        $ramTab->assertSee('Zakat Fitrah', 'tbody');
     }
 
     public function testImageProofIsCompressedToWebpAndResizedAndServed(): void

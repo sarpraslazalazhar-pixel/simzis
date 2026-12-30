@@ -11,17 +11,17 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400..500,0..1,0&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="<?= base_url('assets/vendor/tom-select/tom-select.min.css?v=2.7.0') ?>">
     <link rel="stylesheet" href="<?= base_url('assets/vendor/leaflet/leaflet.css?v=1.9.4') ?>">
-    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.9') ?>">
+    <link rel="stylesheet" href="<?= base_url('assets/css/tailwind.css?v=4.15') ?>">
     <link rel="stylesheet" href="<?= base_url('assets/css/collections.css?v=2') ?>">
     <script>try{if(localStorage.getItem('mpz_sidebar_collapsed')==='1'){document.documentElement.classList.add('sidebar-collapsed');}}catch(e){}</script>
     <script src="<?= base_url('assets/js/htmx.min.js') ?>" defer></script>
     <script src="<?= base_url('assets/vendor/tom-select/tom-select.complete.min.js?v=2.7.0') ?>" defer></script>
     <script src="<?= base_url('assets/vendor/sweetalert2/sweetalert2.all.min.js?v=11') ?>" defer></script>
     <script src="<?= base_url('assets/vendor/leaflet/leaflet.js?v=1.9.4') ?>" defer></script>
-    <script src="<?= base_url('assets/js/app.js?v=9.11') ?>" defer></script>
-    <script src="<?= base_url('assets/js/collections.js?v=3') ?>" defer></script>
+    <script src="<?= base_url('assets/js/app.js?v=9.15') ?>" defer></script>
+    <script src="<?= base_url('assets/js/collections.js?v=7') ?>" defer></script>
     <script src="<?= base_url('assets/vendor/apexcharts/apexcharts.min.js?v=8.10.2') ?>" defer></script>
-    <script src="<?= base_url('assets/js/dashboard.js?v=3') ?>" defer></script>
+    <script src="<?= base_url('assets/js/dashboard.js?v=4') ?>" defer></script>
 </head>
 <body class="bg-cloud-white font-sans text-midnight antialiased">
     <a class="skip-link" href="#app-main">Lompat ke konten utama</a>
@@ -153,7 +153,7 @@
             id="app-main"
             class="main-area"
             data-active-menu="<?= esc($activeMenu ?? '') ?>"
-            data-asset-ver="4.9-9.11-3-3"
+            data-asset-ver="4.15-9.15-7-4"
             data-nav-badges="<?= esc(json_encode($navReminders ?? [], JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_UNICODE), 'attr') ?>"
             hx-boost="true"
             hx-target="#app-main"

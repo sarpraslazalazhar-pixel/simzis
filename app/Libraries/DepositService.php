@@ -30,14 +30,36 @@ final class DepositService
 
     /**
      * Stage 1 — Input Setoran WITHOUT LAZ percentages, agreement rates, or return account.
+     * Enforces Indonesian Government (Kemenag RI) Hijri seasonal service rules unless overridden by Admin.
      */
-    public function save(array $post, ?array $old, ?UploadedFile $file): int
+    public function save(array $post, ?array $old, ?UploadedFile $file, bool $canOverrideService = false): int
     {
-        $unit    = (int) $post['unit_id'];
-        $service = (string) ($post['service'] ?? '');
-        $channel = $service === 'QURBAN' ? (string) ($post['channel'] ?? '') : 'REGULAR';
-        if (! isset(Policy::activeServices()[$service]) || ! is_string($channel) || ! is_array($post['items'] ?? null)) {
+        $unit        = (int) $post['unit_id'];
+        $service     = strtoupper(trim((string) ($post['service'] ?? '')));
+        $depositDate = (string) ($post['deposit_date'] ?? date('Y-m-d'));
+        $channel     = $service === 'QURBAN' ? (string) ($post['channel'] ?? '') : 'REGULAR';
+        $activeSvcs  = Policy::activeServices();
+        $keepOldSvc  = $old !== null && strtoupper((string) ($old['service_code'] ?? '')) === $service;
+        if ((! isset($activeSvcs[$service]) && ! $keepOldSvc) || ! is_string($channel) || ! is_array($post['items'] ?? null)) {
             throw new InvalidArgumentException('Pilih layanan aktif dan isi rincian setoran.');
+        }
+
+        $hijriSeason     = HijriCalendar::seasonForDate($depositDate);
+        $isAllowedSeason = HijriCalendar::isServiceAllowed($service, $depositDate);
+        $unchangedOnEdit = $old !== null
+            && strtoupper((string) ($old['service_code'] ?? '')) === $service
+            && (string) ($old['deposit_date'] ?? '') === $depositDate;
+        $manualOverride  = $canOverrideService && ! empty($post['manual_service_override']);
+
+        if (! $isAllowedSeason && ! $unchangedOnEdit && ! $manualOverride) {
+            $svcLabel   = Policy::serviceLabel($service);
+            $dateLabel  = $hijriSeason['hijri_label'];
+            $targetNote = match ($service) {
+                'RAMADAN' => 'Amaliyah Ramadan (termasuk Zakat Fitrah & Fidyah) hanya tersedia pada bulan Ramadan.',
+                'QURBAN'  => "Amaliyah Qurban hanya tersedia pada bulan Dzulqa'dah dan Dzulhijjah.",
+                default   => 'Layanan tidak sesuai dengan bulan Hijriah tanggal setor.',
+            };
+            throw new InvalidArgumentException("Tanggal setor {$depositDate} ({$dateLabel}) bukan musim {$svcLabel} menurut Kalender Pemerintah (Kemenag RI). {$targetNote}");
         }
 
         $lines  = Policy::lines($service, $channel, $post['items']);
@@ -46,7 +68,7 @@ final class DepositService
         $data = [
             'unit_id'       => $unit,
             'service_code'  => $service,
-            'deposit_date'  => (string) $post['deposit_date'],
+            'deposit_date'  => $depositDate,
             'channel'       => $channel,
             'account_id'    => null,
             'agreement_id'  => null,
@@ -57,6 +79,80 @@ final class DepositService
             'notes'         => trim((string) ($post['notes'] ?? '')),
             'status'        => 'SUBMITTED',
         ];
+        $db              = db_connect();
+        $hasCampTbl      = $db->tableExists('campaigns');
+        $hasDepCampCol   = $db->fieldExists('campaign_id', 'deposits');
+        $hasLineCampCol  = $db->fieldExists('campaign_id', 'deposit_lines');
+        $oldLineCampIds  = [];
+        if ($old && $hasLineCampCol) {
+            $oldRows = $db->table('deposit_lines')
+                ->select('campaign_id')
+                ->where('deposit_id', (int) $old['id'])
+                ->where('campaign_id IS NOT NULL', null, false)
+                ->get()
+                ->getResultArray();
+            foreach ($oldRows as $or) {
+                $oldLineCampIds[(int) $or['campaign_id']] = true;
+            }
+        }
+        if ($old && ! empty($old['campaign_id'])) {
+            $oldLineCampIds[(int) $old['campaign_id']] = true;
+        }
+
+        // Legacy fallback: if top-level campaign_id is posted and lines have none, apply it to lines.
+        $legacyHeaderCampId = (int) ($post['campaign_id'] ?? 0);
+        $hasAnyLineCamp     = false;
+        foreach ($lines as $ln) {
+            if (! empty($ln['campaign_id'])) {
+                $hasAnyLineCamp = true;
+                break;
+            }
+        }
+        if (! $hasAnyLineCamp && $legacyHeaderCampId > 0) {
+            foreach ($lines as &$ln) {
+                $ln['campaign_id'] = $legacyHeaderCampId;
+            }
+            unset($ln);
+        }
+
+        // Validate every referenced campaign_id per akad line
+        $referencedCampIds = [];
+        foreach ($lines as $ln) {
+            $cid = (int) ($ln['campaign_id'] ?? 0);
+            if ($cid > 0) {
+                $referencedCampIds[$cid] = true;
+            }
+        }
+        if ($referencedCampIds !== [] && $hasCampTbl) {
+            $campRows = $db->table('campaigns')
+                ->select('id, name, status, service_code')
+                ->whereIn('id', array_keys($referencedCampIds))
+                ->get()
+                ->getResultArray();
+            $campById = [];
+            foreach ($campRows as $cr) {
+                $campById[(int) $cr['id']] = $cr;
+            }
+            foreach (array_keys($referencedCampIds) as $cid) {
+                if (! isset($campById[$cid])) {
+                    throw new InvalidArgumentException('Campaign yang dipilih tidak ditemukan.');
+                }
+                $camp      = $campById[$cid];
+                $wasOnOld  = isset($oldLineCampIds[$cid]);
+                if (($camp['status'] ?? '') !== 'ACTIVE' && ! $wasOnOld) {
+                    throw new InvalidArgumentException('Campaign "' . $camp['name'] . '" sedang tidak aktif.');
+                }
+                $campSvc = strtoupper(trim((string) ($camp['service_code'] ?? '')));
+                if ($campSvc !== '' && $campSvc !== 'ALL' && $campSvc !== $service && ! $wasOnOld) {
+                    throw new InvalidArgumentException('Campaign "' . $camp['name'] . '" hanya berlaku untuk layanan ' . Policy::serviceLabel($campSvc) . '.');
+                }
+            }
+        }
+
+        if ($hasDepCampCol) {
+            // Campaign is now stored per akad line; keep header deposits.campaign_id NULL unless legacy single header was used
+            $data['campaign_id'] = (! $hasAnyLineCamp && $legacyHeaderCampId > 0) ? $legacyHeaderCampId : null;
+        }
         if (! $old) {
             $data['submission_key'] = (string) $post['submission_key'];
         }
@@ -64,15 +160,33 @@ final class DepositService
             throw new InvalidArgumentException('Lampirkan bukti transfer setoran.');
         }
 
-        // Keep bps/laz_rp/return_rp NULL during Stage 1.
+        // Keep bps/laz_rp/return_rp NULL during Stage 1; link akad_item_id & campaign_id when schema exists.
+        $hasAkadCol = $db->fieldExists('akad_item_id', 'deposit_lines');
         foreach ($lines as &$line) {
             $line['bps']       = null;
             $line['laz_rp']    = null;
             $line['return_rp'] = null;
+            if ($hasAkadCol) {
+                $line['akad_item_id'] = Policy::itemIdByCode((string) $line['item_code']);
+            }
+            if (! $hasLineCampCol) {
+                unset($line['campaign_id']);
+            }
         }
         unset($line);
 
-        return $this->write($old, $data, $post['revision'] ?? '', '', $lines, $file);
+        $auditExtra = [];
+        $eventNote  = '';
+        if (! $isAllowedSeason && $manualOverride) {
+            $auditExtra = [
+                'manual_service_override' => true,
+                'hijri_label'             => $hijriSeason['hijri_label'],
+                'hijri_season'            => $hijriSeason['season'],
+            ];
+            $eventNote = 'Override layanan manual oleh Admin (' . $hijriSeason['hijri_label'] . ')';
+        }
+
+        return $this->write($old, $data, $post['revision'] ?? '', $eventNote, $lines, $file, $auditExtra);
     }
 
     /**
@@ -106,7 +220,7 @@ final class DepositService
         return $this->write($row, $data, $post['revision'] ?? '', $note, $updatedLines);
     }
 
-    private function write(?array $old, array $data, mixed $revision, string $note, ?array $lines, ?UploadedFile $file = null): int
+    private function write(?array $old, array $data, mixed $revision, string $note, ?array $lines, ?UploadedFile $file = null, array $auditExtra = []): int
     {
         if ($old && ((string) $old['revision'] !== (string) $revision || in_array($old['status'], ['CANCELLED', 'APPROVED'], true))) {
             throw new InvalidArgumentException('Setoran berubah. Buka kembali detail terbaru.');
@@ -157,7 +271,7 @@ final class DepositService
                 'unit_id'       => $data['unit_id'] ?? $old['unit_id'],
                 'previous'      => $old['status'] ?? null,
                 'refund_status' => $data['refund_status'] ?? null,
-            ], $this->actor);
+            ] + $auditExtra, $this->actor);
             if (! $db->transStatus() || ! $db->transCommit()) {
                 throw new RuntimeException('Transaksi database gagal disimpan.');
             }

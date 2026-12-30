@@ -4,7 +4,6 @@ namespace App\Controllers;
 
 use App\Models\InternalSchoolModel;
 use App\Models\MpzCategoryModel;
-use App\Models\MpzFoundationModel;
 use App\Models\MpzUnitModel;
 use App\Models\RegionModel;
 use Config\Database;
@@ -18,6 +17,7 @@ class InternalSchoolController extends BaseController
         $level     = strtoupper(trim((string) ($this->request->getGet('level') ?? '')));
         $group     = trim((string) ($this->request->getGet('source_group') ?? ''));
         $province  = trim((string) ($this->request->getGet('province') ?? ''));
+        $regionId  = (int) ($this->request->getGet('region_id') ?? 0);
         $status    = strtoupper(trim((string) ($this->request->getGet('partner_status') ?? '')));
         $perPage   = (int) ($this->request->getGet('per_page') ?? 25);
 
@@ -34,9 +34,14 @@ class InternalSchoolController extends BaseController
             $perPage = 25;
         }
 
+        $hasRegionCol = $db->fieldExists('region_id', 'internal_schools');
+        $regionSelect = $hasRegionCol ? ', rg.name AS region_name' : '';
         $model = new InternalSchoolModel();
-        $model->select('internal_schools.*, mu.name AS mpz_unit_name, mu.code AS mpz_unit_code, mu.partnership_status AS mpz_status, mu.deleted_at AS mpz_deleted_at')
+        $model->select("internal_schools.*, mu.name AS mpz_unit_name, mu.code AS mpz_unit_code, mu.partnership_status AS mpz_status, mu.deleted_at AS mpz_deleted_at{$regionSelect}")
             ->join('mpz_units mu', 'mu.id = internal_schools.mpz_unit_id', 'left');
+        if ($hasRegionCol) {
+            $model->join('regions rg', 'rg.id = internal_schools.region_id', 'left');
+        }
 
         if ($level !== '') {
             $model->where('internal_schools.level', $level);
@@ -46,6 +51,9 @@ class InternalSchoolController extends BaseController
         }
         if ($province !== '') {
             $model->where('internal_schools.province', $province);
+        }
+        if ($hasRegionCol && $regionId > 0) {
+            $model->where('internal_schools.region_id', $regionId);
         }
         if ($status === 'BELUM_MITRA') {
             $model->groupStart()
@@ -169,6 +177,11 @@ class InternalSchoolController extends BaseController
             ->getResultArray();
         $provinces = array_values(array_column($provinceRows, 'province'));
 
+        $regions  = (new RegionModel())->where('status', 'ACTIVE')->orderBy('name', 'ASC')->findAll();
+        $channels = $db->tableExists('channels')
+            ? $db->table('channels')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
+
         return $this->renderView('schools/index', [
             'pageTitle'  => 'Sekolah Al Azhar',
             'activeMenu' => 'sekolah',
@@ -176,16 +189,158 @@ class InternalSchoolController extends BaseController
             'pager'      => $pager,
             'summary'    => $summary,
             'provinces'  => $provinces,
+            'regions'    => $regions,
+            'channels'   => $channels,
             'canManage'  => $this->auth->hasPermission('schools.manage'),
             'filters'    => [
                 'q'              => $q,
                 'level'          => $level,
                 'source_group'   => $group,
                 'province'       => $province,
+                'region_id'      => $regionId,
                 'partner_status' => $status,
                 'per_page'       => $perPage,
             ],
         ]);
+    }
+
+    public function store()
+    {
+        $data = [
+            'name'          => trim((string) ($this->request->getPost('name') ?? '')),
+            'level'         => strtoupper(trim((string) ($this->request->getPost('level') ?? 'SD'))),
+            'npsn'          => trim((string) ($this->request->getPost('npsn') ?? '')),
+            'source_group'  => trim((string) ($this->request->getPost('source_group') ?? 'YPI Al Azhar')),
+            'province'      => trim((string) ($this->request->getPost('province') ?? '')),
+            'city'          => trim((string) ($this->request->getPost('city') ?? '')),
+            'region_id'     => (int) ($this->request->getPost('region_id') ?? 0),
+            'address'       => trim((string) ($this->request->getPost('address') ?? '')),
+            'phone_primary' => trim((string) ($this->request->getPost('phone_primary') ?? '')),
+            'email'         => strtolower(trim((string) ($this->request->getPost('email') ?? ''))),
+            'notes'         => trim((string) ($this->request->getPost('notes') ?? '')),
+        ];
+
+        $validation = \Config\Services::validation();
+        $validation->setRules([
+            'name'          => 'required|min_length[3]|max_length[200]',
+            'level'         => 'required|in_list[TK,SD,SMP,SMA]',
+            'npsn'          => 'permit_empty|max_length[20]',
+            'source_group'  => 'required|in_list[YPI Al Azhar,Indikasi mitra,Perlu konfirmasi]',
+            'province'      => 'required|max_length[100]',
+            'city'          => 'required|max_length[100]',
+            'phone_primary' => 'permit_empty|max_length[40]',
+            'email'         => 'permit_empty|valid_email|max_length[191]',
+        ]);
+        if (! $validation->run($data)) {
+            return redirect()->back()->withInput()->with('error', implode(' ', $validation->getErrors()));
+        }
+
+        $payload = [
+            'name'          => $data['name'],
+            'level'         => $data['level'],
+            'npsn'          => $data['npsn'] !== '' ? $data['npsn'] : null,
+            'source_group'  => $data['source_group'],
+            'province'      => $data['province'],
+            'city'          => $data['city'],
+            'address'       => $data['address'] !== '' ? $data['address'] : null,
+            'phone_primary' => $data['phone_primary'] !== '' ? $data['phone_primary'] : null,
+            'email'         => $data['email'] !== '' ? $data['email'] : null,
+            'email_type'    => $data['email'] !== '' ? 'Sekolah' : null,
+            'notes'         => $data['notes'] !== '' ? $data['notes'] : null,
+        ];
+        if (Database::connect()->fieldExists('region_id', 'internal_schools')) {
+            $payload['region_id'] = $data['region_id'] > 0 ? $data['region_id'] : null;
+        }
+
+        $id = (new InternalSchoolModel())->insert($payload, true);
+        $this->audit->log('INTERNAL_SCHOOL_CREATE', 'INTERNAL_SCHOOL', (string) $id, 'SUCCESS', 'Data sekolah baru ditambahkan', [
+            'name'      => $data['name'],
+            'level'     => $data['level'],
+            'region_id' => $data['region_id'] > 0 ? $data['region_id'] : null,
+        ], $this->auth->currentUser());
+
+        return redirect()->to('/sekolah-al-azhar')->with('success', 'Sekolah "' . $data['name'] . '" berhasil ditambahkan.');
+    }
+
+    public function update(int $schoolId)
+    {
+        $model  = new InternalSchoolModel();
+        $school = $model->find($schoolId);
+        if ($school === null) {
+            return redirect()->to('/sekolah-al-azhar')->with('error', 'Data sekolah tidak ditemukan.');
+        }
+
+        $data = [
+            'name'          => trim((string) ($this->request->getPost('name') ?? '')),
+            'level'         => strtoupper(trim((string) ($this->request->getPost('level') ?? $school['level']))),
+            'npsn'          => trim((string) ($this->request->getPost('npsn') ?? '')),
+            'source_group'  => trim((string) ($this->request->getPost('source_group') ?? $school['source_group'])),
+            'province'      => trim((string) ($this->request->getPost('province') ?? '')),
+            'city'          => trim((string) ($this->request->getPost('city') ?? '')),
+            'region_id'     => (int) ($this->request->getPost('region_id') ?? 0),
+            'address'       => trim((string) ($this->request->getPost('address') ?? '')),
+            'phone_primary' => trim((string) ($this->request->getPost('phone_primary') ?? '')),
+            'email'         => strtolower(trim((string) ($this->request->getPost('email') ?? ''))),
+            'notes'         => trim((string) ($this->request->getPost('notes') ?? '')),
+        ];
+
+        $validation = \Config\Services::validation();
+        $validation->setRules([
+            'name'          => 'required|min_length[3]|max_length[200]',
+            'level'         => 'required|in_list[TK,SD,SMP,SMA]',
+            'npsn'          => 'permit_empty|max_length[20]',
+            'source_group'  => 'required|in_list[YPI Al Azhar,Indikasi mitra,Perlu konfirmasi]',
+            'province'      => 'required|max_length[100]',
+            'city'          => 'required|max_length[100]',
+            'phone_primary' => 'permit_empty|max_length[40]',
+            'email'         => 'permit_empty|valid_email|max_length[191]',
+        ]);
+        if (! $validation->run($data)) {
+            return redirect()->back()->withInput()->with('error', implode(' ', $validation->getErrors()));
+        }
+
+        $payload = [
+            'name'          => $data['name'],
+            'level'         => $data['level'],
+            'npsn'          => $data['npsn'] !== '' ? $data['npsn'] : null,
+            'source_group'  => $data['source_group'],
+            'province'      => $data['province'],
+            'city'          => $data['city'],
+            'address'       => $data['address'] !== '' ? $data['address'] : null,
+            'phone_primary' => $data['phone_primary'] !== '' ? $data['phone_primary'] : null,
+            'email'         => $data['email'] !== '' ? $data['email'] : null,
+            'notes'         => $data['notes'] !== '' ? $data['notes'] : null,
+        ];
+        if (Database::connect()->fieldExists('region_id', 'internal_schools')) {
+            $payload['region_id'] = $data['region_id'] > 0 ? $data['region_id'] : null;
+        }
+
+        $model->update($schoolId, $payload);
+        $this->audit->log('INTERNAL_SCHOOL_UPDATE', 'INTERNAL_SCHOOL', (string) $schoolId, 'SUCCESS', 'Data sekolah diperbarui', [
+            'name'      => $data['name'],
+            'region_id' => $data['region_id'] > 0 ? $data['region_id'] : null,
+        ], $this->auth->currentUser());
+
+        return redirect()->to('/sekolah-al-azhar')->with('success', 'Data sekolah "' . $data['name'] . '" berhasil diperbarui.');
+    }
+
+    public function delete(int $schoolId)
+    {
+        $model  = new InternalSchoolModel();
+        $school = $model->find($schoolId);
+        if ($school === null) {
+            return redirect()->to('/sekolah-al-azhar')->with('error', 'Data sekolah tidak ditemukan.');
+        }
+        if (! empty($school['mpz_unit_id'])) {
+            return redirect()->to('/sekolah-al-azhar')->with('error', 'Sekolah masih tertaut ke unit MPZ. Lepas tautan terlebih dahulu sebelum menghapus.');
+        }
+
+        $model->delete($schoolId);
+        $this->audit->log('INTERNAL_SCHOOL_DELETE', 'INTERNAL_SCHOOL', (string) $schoolId, 'SUCCESS', 'Data sekolah dihapus', [
+            'name' => $school['name'],
+        ], $this->auth->currentUser());
+
+        return redirect()->to('/sekolah-al-azhar')->with('success', 'Data sekolah "' . $school['name'] . '" berhasil dihapus.');
     }
 
     public function partner(int $schoolId)
@@ -238,9 +393,17 @@ class InternalSchoolController extends BaseController
         if (! $aff['ok']) {
             return redirect()->to('/sekolah-al-azhar')->with('error', (string) $aff['error']);
         }
+        $overrideRegionId = (int) ($this->request->getPost('region_id') ?? 0);
 
         try {
-            $unitId = $this->createUnitFromSchool($school, $aff['affiliation_type'], $aff['internal_type'], $actor);
+            $unitId = $this->createUnitFromSchool(
+                $school,
+                $aff['affiliation_type'],
+                $aff['internal_type'],
+                $actor,
+                $aff['channel_id'],
+                $overrideRegionId > 0 ? $overrideRegionId : null
+            );
         } catch (\Throwable $e) {
             return redirect()->to('/sekolah-al-azhar')->with('error', $e->getMessage());
         }
@@ -314,7 +477,7 @@ class InternalSchoolController extends BaseController
             }
 
             try {
-                $this->createUnitFromSchool($school, $aff['affiliation_type'], $aff['internal_type'], $actor);
+                $this->createUnitFromSchool($school, $aff['affiliation_type'], $aff['internal_type'], $actor, $aff['channel_id'], null);
                 $createdCount++;
                 if ($nameKey !== '') {
                     $existingNames[$nameKey] = true;
@@ -379,41 +542,27 @@ class InternalSchoolController extends BaseController
      * @param array<string, mixed>      $school
      * @param array<string, mixed>|null $actor
      */
-    private function createUnitFromSchool(array $school, string $affiliationType, ?string $internalType, ?array $actor): int
+    private function createUnitFromSchool(array $school, string $affiliationType, ?string $internalType, ?array $actor, ?int $channelId = null, ?int $overrideRegionId = null): int
     {
         $db        = Database::connect();
         $unitModel = new MpzUnitModel();
 
-        // Pick category matching school level (TKIA/SDIA/SMPIA/SMAIA, fallback SEKOLAH).
-        $levelCode = match (strtoupper((string) ($school['level'] ?? ''))) {
-            'TK'    => 'TKIA',
-            'SD'    => 'SDIA',
-            'SMP'   => 'SMPIA',
-            'SMA'   => 'SMAIA',
-            default => 'SEKOLAH',
-        };
         $catModel = new MpzCategoryModel();
-        $category = $catModel->where('code', $levelCode)->where('is_active', 1)->first()
-            ?? $catModel->where('code', 'SEKOLAH')->where('is_active', 1)->first()
+        $category = $catModel->where('code', 'SEKOLAH')->where('is_active', 1)->first()
             ?? $catModel->where('entity_group', 'PENDIDIKAN_AL_AZHAR')->where('is_active', 1)->first();
 
         if ($category === null) {
             throw new \RuntimeException('Kategori sekolah belum tersedia di Master Kategori MPZ.');
         }
 
-        // Assign foundation only if YPI Al Azhar group AND present in mpz_foundations.
-        $foundationName = null;
-        if (($school['source_group'] ?? '') === 'YPI Al Azhar') {
-            $ypi = (new MpzFoundationModel())->where('name', 'YPI Al Azhar')->first();
-            if ($ypi !== null) {
-                $foundationName = (string) $ypi['name'];
-            }
-        }
+        $foundationName = (($school['source_group'] ?? '') === 'YPI Al Azhar') ? 'YPI Al Azhar' : null;
 
-        // Auto-match unique active region by province (non-fatal if absent).
-        $regionId = null;
+        // Prefer explicit override from partner dialog, then school's region_id, then unique active region by province.
+        $regionId = ($overrideRegionId !== null && $overrideRegionId > 0)
+            ? $overrideRegionId
+            : (! empty($school['region_id']) ? (int) $school['region_id'] : null);
         $prov     = trim((string) ($school['province'] ?? ''));
-        if ($prov !== '') {
+        if ($regionId === null && $prov !== '') {
             $matchingRegions = (new RegionModel())
                 ->where('status', 'ACTIVE')
                 ->where('province', $prov)
@@ -449,6 +598,7 @@ class InternalSchoolController extends BaseController
                 'name'               => (string) $school['name'],
                 'foundation_name'    => $foundationName,
                 'category_id'        => (int) $category['id'],
+                'channel_id'         => $channelId,
                 'affiliation_type'   => $affiliationType,
                 'internal_type'      => $affiliationType === 'INTERNAL' ? $internalType : null,
                 'region_id'          => $regionId,
@@ -505,24 +655,52 @@ class InternalSchoolController extends BaseController
     }
 
     /**
-     * @return array{ok: bool, error?: string, affiliation_type: string, internal_type: ?string}
+     * @return array{ok: bool, error?: string, channel_id: ?int, affiliation_type: string, internal_type: ?string}
      */
     private function parseAffiliationInput(): array
     {
+        $db        = Database::connect();
+        $channelId = (int) ($this->request->getPost('channel_id') ?? 0);
+
+        if ($channelId > 0 && $db->tableExists('channels')) {
+            $row = $db->table('channels')->where('id', $channelId)->where('is_active', 1)->get(1)->getRowArray();
+            if ($row === null) {
+                return ['ok' => false, 'error' => 'Kanal kemitraan yang dipilih tidak ditemukan atau nonaktif.', 'channel_id' => null, 'affiliation_type' => '', 'internal_type' => null];
+            }
+            $parentType = strtoupper(trim((string) ($row['parent_type'] ?? 'INTERNAL')));
+            $subType    = strtoupper(trim((string) ($row['sub_type'] ?? '')));
+
+            return [
+                'ok'               => true,
+                'channel_id'       => (int) $row['id'],
+                'affiliation_type' => $parentType === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL',
+                'internal_type'    => $parentType === 'EXTERNAL' ? null : ($subType !== '' ? $subType : null),
+            ];
+        }
+
+        // Legacy fallback when channel_id is not posted.
         $aff      = strtoupper(trim((string) ($this->request->getPost('affiliation_type') ?? '')));
         $internal = strtoupper(trim((string) ($this->request->getPost('internal_type') ?? '')));
 
         if (! in_array($aff, ['INTERNAL', 'EXTERNAL'], true)) {
-            return ['ok' => false, 'error' => 'Pilih kanal kemitraan (Internal atau Eksternal).', 'affiliation_type' => '', 'internal_type' => null];
+            return ['ok' => false, 'error' => 'Pilih kanal kemitraan.', 'channel_id' => null, 'affiliation_type' => '', 'internal_type' => null];
         }
-        if ($aff === 'INTERNAL') {
-            if (! in_array($internal, ['MITRA', 'CABANG'], true)) {
-                return ['ok' => false, 'error' => 'Untuk kanal Internal, pilih Status Internal (Mitra atau Cabang).', 'affiliation_type' => 'INTERNAL', 'internal_type' => null];
-            }
-            return ['ok' => true, 'affiliation_type' => 'INTERNAL', 'internal_type' => $internal];
+        if ($aff === 'INTERNAL' && ! in_array($internal, ['MITRA', 'CABANG'], true)) {
+            return ['ok' => false, 'error' => 'Untuk kanal Internal, pilih Status Internal (Mitra atau Cabang).', 'channel_id' => null, 'affiliation_type' => 'INTERNAL', 'internal_type' => null];
+        }
+        $resolvedId = null;
+        if ($db->tableExists('channels')) {
+            $code = $aff === 'EXTERNAL' ? 'EXTERNAL' : ($internal === 'CABANG' ? 'INTERNAL_CABANG' : 'INTERNAL_MITRA');
+            $row  = $db->table('channels')->where('code', $code)->get(1)->getRowArray();
+            $resolvedId = $row !== null ? (int) $row['id'] : null;
         }
 
-        return ['ok' => true, 'affiliation_type' => 'EXTERNAL', 'internal_type' => null];
+        return [
+            'ok'               => true,
+            'channel_id'       => $resolvedId,
+            'affiliation_type' => $aff,
+            'internal_type'    => $aff === 'INTERNAL' ? $internal : null,
+        ];
     }
 
     /**

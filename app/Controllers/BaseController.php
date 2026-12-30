@@ -136,34 +136,33 @@ abstract class BaseController extends Controller
                 ],
             ],
             [
-                'label' => 'Manajemen MPZ',
+                'label' => 'Operasional MPZ',
                 'items' => [
                     ['key' => 'mpz', 'label' => $isPartner ? 'Profil MPZ' : ($isKoord ? 'MPZ Binaan' : 'Data MPZ'), 'short' => 'MPZ', 'icon' => 'account_balance', 'url' => site_url($profilePath), 'perm' => 'mpz.read'],
-                    ['key' => 'sekolah', 'label' => 'Sekolah Al Azhar', 'short' => 'Sekolah', 'icon' => 'school', 'url' => site_url('sekolah-al-azhar'), 'perm' => 'schools.read'],
                     ['key' => 'maps', 'label' => 'Maps', 'short' => 'Maps', 'icon' => 'pin_drop', 'url' => site_url('maps'), 'perm' => 'maps.read'],
-                ],
-            ],
-            [
-                'label' => 'Penghimpunan',
-                'items' => [
-                    ['key' => 'history', 'label' => 'Penghimpunan', 'short' => 'Penghimpunan', 'icon' => 'volunteer_activism', 'url' => site_url('penghimpunan/riwayat'), 'perms' => ['collections.read', 'collections.submit']],
+                    ['key' => 'history', 'label' => 'Data Transaksi', 'short' => 'Transaksi', 'icon' => 'volunteer_activism', 'url' => site_url('penghimpunan/riwayat'), 'perms' => ['collections.read', 'collections.submit']],
                     ['key' => 'review', 'label' => 'Verifikasi Setoran', 'short' => 'Verifikasi', 'icon' => 'fact_check', 'url' => site_url('penghimpunan/verifikasi'), 'perm' => 'collections.verify'],
                     ['key' => 'refunds', 'label' => 'Pengembalian Dana', 'short' => 'Pengembalian', 'icon' => 'payments', 'url' => site_url('pengembalian-dana'), 'perm' => 'refunds.read'],
                 ],
             ],
             [
-                'label' => 'Program',
+                'label' => 'Master Data',
                 'items' => [
-                    ['key' => 'services', 'label' => 'Pengaturan Layanan', 'short' => 'Layanan', 'icon' => 'tune', 'url' => site_url('program/layanan'), 'perm' => 'programs.read'],
-                    ['key' => 'agreements', 'label' => 'Perjanjian & Tarif MPZ', 'short' => 'Tarif', 'icon' => 'contract', 'url' => site_url('program/perjanjian'), 'perm' => 'programs.read'],
-                    ['key' => 'catalog', 'label' => 'Katalog Qurban', 'short' => 'Qurban', 'icon' => 'inventory_2', 'url' => site_url('program/katalog-qurban'), 'perm' => 'programs.read'],
+                    ['key' => 'regional', 'label' => 'Data Regional', 'short' => 'Regional', 'icon' => 'public', 'url' => site_url('master/regional'), 'perm' => 'regions.read'],
+                    ['key' => 'kanal', 'label' => 'Data Kanal', 'short' => 'Kanal', 'icon' => 'hub', 'url' => site_url('master/kanal'), 'perm' => 'channels.read'],
+                    ['key' => 'kategori', 'label' => 'Kategori MPZ', 'short' => 'Kategori', 'icon' => 'category', 'url' => site_url('master/kategori'), 'perm' => 'categories.read'],
+                    ['key' => 'sekolah', 'label' => 'Data Sekolah', 'short' => 'Sekolah', 'icon' => 'school', 'url' => site_url('sekolah-al-azhar'), 'perm' => 'schools.read'],
+                    ['key' => 'layanan', 'label' => 'Data Layanan', 'short' => 'Layanan', 'icon' => 'layers', 'url' => site_url('master/layanan'), 'perm' => 'services.read'],
+                    ['key' => 'akad', 'label' => 'Data Akad', 'short' => 'Akad', 'icon' => 'account_tree', 'url' => site_url('master/akad'), 'perm' => 'akad.read'],
+                    ['key' => 'campaign', 'label' => 'Data Campaign', 'short' => 'Campaign', 'icon' => 'campaign', 'url' => site_url('master/campaign'), 'perm' => 'campaigns.read'],
                 ],
             ],
             [
                 'label' => 'Tata Kelola Akses',
                 'items' => [
+                    ['key' => 'rules', 'label' => 'Data Rules', 'short' => 'Rules', 'icon' => 'policy', 'url' => site_url('akses/rules'), 'perm' => 'rules.manage'],
+                    ['key' => 'pengguna', 'label' => 'Data Pengguna', 'short' => 'Pengguna', 'icon' => 'manage_accounts', 'url' => site_url('akses/pengguna'), 'perms' => ['users.manage', 'mpz_users.manage']],
                     ['key' => 'onboarding', 'label' => 'Antrean Onboarding', 'short' => 'Onboarding', 'icon' => 'how_to_reg', 'url' => site_url('akses/onboarding'), 'perm' => 'onboarding.review'],
-                    ['key' => 'pengguna', 'label' => 'Manajemen Pengguna', 'short' => 'Pengguna', 'icon' => 'manage_accounts', 'url' => site_url('akses/pengguna'), 'perms' => ['users.manage', 'mpz_users.manage']],
                     ['key' => 'audit', 'label' => 'Jejak Audit', 'short' => 'Audit', 'icon' => 'history', 'url' => site_url('audit'), 'perm' => 'audit.read'],
                 ],
             ],

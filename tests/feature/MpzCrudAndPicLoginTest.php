@@ -8,8 +8,6 @@ use App\Models\AuditEventModel;
 use App\Models\InvitationModel;
 use App\Models\MpzBankAccountModel;
 use App\Models\MpzCategoryModel;
-use App\Models\MpzGroupMemberModel;
-use App\Models\MpzGroupModel;
 use App\Models\MpzUnitModel;
 use App\Models\RegionMembershipModel;
 use App\Models\RegionModel;
@@ -59,7 +57,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
     public function testCreateMpzIgnoresPicFieldsAndRequiresUserManagementForAccounts(): void
     {
         $admin    = (new UserModel())->where('username', 'admin.laz')->first();
-        $category = (new MpzCategoryModel())->where('code', 'SDIA')->first();
+        $category = (new MpzCategoryModel())->where('code', 'SEKOLAH')->first();
         $session  = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
 
         $otherUnitId = (int) (new MpzUnitModel())->insert([
@@ -176,7 +174,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
     public function testMultiPicManagementExistingUserAssignmentAndRevocationViaUserManagement(): void
     {
         $admin    = (new UserModel())->where('username', 'admin.laz')->first();
-        $category = (new MpzCategoryModel())->where('code', 'SDIA')->first();
+        $category = (new MpzCategoryModel())->where('code', 'SEKOLAH')->first();
         $mpzRole  = (new RoleModel())->where('code', 'mpz')->first();
         $session  = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
 
@@ -262,7 +260,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
     public function testSoftDeleteMpzClosesMembershipsAndRevokesPicLogins(): void
     {
         $admin    = (new UserModel())->where('username', 'admin.laz')->first();
-        $category = (new MpzCategoryModel())->where('code', 'SDIA')->first();
+        $category = (new MpzCategoryModel())->where('code', 'SEKOLAH')->first();
         $mpzRole  = (new RoleModel())->where('code', 'mpz')->first();
         $region   = (new RegionModel())->first();
         $session  = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
@@ -295,13 +293,15 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
             'created_by' => (int) $admin['id'],
         ]);
 
-        $groupId = (int) (new MpzGroupModel())->insert([
+        $db = \Config\Database::connect();
+        $db->table('mpz_groups')->insert([
             'code'       => 'GRP-DEL-TEST',
             'name'       => 'Grup Uji Hapus',
             'group_type' => 'KAMPUS',
             'status'     => 'ACTIVE',
-        ], true);
-        (new MpzGroupMemberModel())->insert([
+        ]);
+        $groupId = (int) $db->insertID();
+        $db->table('mpz_group_members')->insert([
             'group_id'   => $groupId,
             'unit_id'    => $unitA,
             'valid_from' => date('Y-m-d'),
@@ -369,7 +369,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
 
         // Active region and group memberships are closed.
         $this->assertSame(0, (new RegionMembershipModel())->where('unit_id', $unitA)->where('valid_to', null)->countAllResults());
-        $this->assertSame(0, (new MpzGroupMemberModel())->where('unit_id', $unitA)->where('valid_to', null)->countAllResults());
+        $this->assertSame(0, \Config\Database::connect()->table('mpz_group_members')->where('unit_id', $unitA)->where('valid_to', null)->countAllResults());
 
         // Legacy pending invitation for Unit A is revoked.
         $invAfter = (new InvitationModel())->where('email', 'pending.del@example.test')->first();
@@ -458,7 +458,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
     public function testQuickModalCreateAndEditMpzNeverCreatesOrResetsPicAccounts(): void
     {
         $admin   = (new UserModel())->where('username', 'admin.laz')->first();
-        $sdia    = (new MpzCategoryModel())->where('code', 'SDIA')->first();
+        $sdia    = (new MpzCategoryModel())->where('code', 'SEKOLAH')->first();
         $session = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];
 
         // Quick modal Tambah MPZ saves unit without creating any PIC account.
@@ -734,7 +734,7 @@ final class MpzCrudAndPicLoginTest extends CIUnitTestCase
     {
         $admin    = (new UserModel())->where('username', 'admin.laz')->first();
         $catModel = new MpzCategoryModel();
-        $sdia     = $catModel->where('code', 'SDIA')->first();
+        $sdia     = $catModel->where('code', 'SEKOLAH')->first();
         $masjid   = $catModel->where('code', 'MASJID')->first();
         $region   = (new RegionModel())->first();
         $session  = ['user_id' => (int) $admin['id'], 'last_activity_ts' => time()];

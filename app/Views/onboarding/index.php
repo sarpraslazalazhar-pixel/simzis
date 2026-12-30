@@ -470,31 +470,40 @@ $tabs = [
                             </div>
 
                             <?php if ($isNewUnit): ?>
+                                <?php
+                                $onbIntCh = [];
+                                $onbExtCh = [];
+                                foreach (($channels ?? []) as $ch) {
+                                    if (strtoupper((string) ($ch['parent_type'] ?? 'INTERNAL')) === 'EXTERNAL') {
+                                        $onbExtCh[] = $ch;
+                                    } else {
+                                        $onbIntCh[] = $ch;
+                                    }
+                                }
+                                ?>
                                 <div class="space-y-2.5 rounded-xl border border-info-bg bg-soft-blue/50 p-3.5" data-onb-aff-box="1">
-                                    <p class="text-xs font-bold text-midnight">Penentuan Afiliasi oleh Pihak LAZ</p>
-                                    <?php if ($forcesExternal): ?>
-                                        <input type="hidden" name="affiliation_type" value="EXTERNAL">
-                                        <p class="inline-flex items-center gap-1.5 rounded-full bg-ext-bg px-2.5 py-1 text-xs font-bold text-ext-ink">Eksternal</p>
-                                        <p class="text-xs text-slate-600">Kategori Yayasan dan Komunitas otomatis berstatus Eksternal.</p>
-                                    <?php else: ?>
-                                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                            <div>
-                                                <label for="onb-aff-<?= $reqId ?>" class="mb-1 block text-xs font-semibold text-midnight">Afiliasi *</label>
-                                                <select id="onb-aff-<?= $reqId ?>" name="affiliation_type" class="<?= $selectTw ?>" data-onb-aff-select="1" required>
-                                                    <option value="INTERNAL" <?= $affType !== 'EXTERNAL' ? 'selected' : '' ?>>Internal</option>
-                                                    <option value="EXTERNAL" <?= $affType === 'EXTERNAL' ? 'selected' : '' ?>>Eksternal</option>
-                                                </select>
-                                            </div>
-                                            <div data-onb-internal-wrap="1" <?= $affType === 'EXTERNAL' ? 'hidden' : '' ?>>
-                                                <label for="onb-int-<?= $reqId ?>" class="mb-1 block text-xs font-semibold text-midnight">Status Internal *</label>
-                                                <select id="onb-int-<?= $reqId ?>" name="internal_type" class="<?= $selectTw ?>" data-onb-internal-select="1" <?= $affType === 'EXTERNAL' ? 'disabled' : 'required' ?>>
-                                                    <option value="">Pilih Mitra / Cabang</option>
-                                                    <option value="MITRA" <?= $intType === 'MITRA' ? 'selected' : '' ?>>Mitra</option>
-                                                    <option value="CABANG" <?= $intType === 'CABANG' ? 'selected' : '' ?>>Cabang</option>
-                                                </select>
-                                            </div>
-                                        </div>
-                                    <?php endif; ?>
+                                    <p class="text-xs font-bold text-midnight">Penentuan Kanal Kemitraan oleh Pihak LAZ</p>
+                                    <div>
+                                        <label for="onb-ch-<?= $reqId ?>" class="mb-1 block text-xs font-semibold text-midnight">Kanal Kemitraan *</label>
+                                        <select id="onb-ch-<?= $reqId ?>" name="channel_id" class="<?= $selectTw ?>" required>
+                                            <option value="">Pilih kanal kemitraan...</option>
+                                            <?php if ($onbIntCh !== []): ?>
+                                                <optgroup label="Internal">
+                                                    <?php foreach ($onbIntCh as $ch): ?>
+                                                        <option value="<?= (int) $ch['id'] ?>"><?= esc($ch['name']) ?></option>
+                                                    <?php endforeach; ?>
+                                                </optgroup>
+                                            <?php endif; ?>
+                                            <?php if ($onbExtCh !== []): ?>
+                                                <optgroup label="Eksternal">
+                                                    <?php foreach ($onbExtCh as $ch): ?>
+                                                        <option value="<?= (int) $ch['id'] ?>"><?= esc($ch['name']) ?></option>
+                                                    <?php endforeach; ?>
+                                                </optgroup>
+                                            <?php endif; ?>
+                                        </select>
+                                    </div>
+                                    <p class="text-[0.72rem] text-slate-600">Penetapan Regional dilakukan di menu <strong>Master Data → Data Regional</strong>.</p>
                                 </div>
                             <?php endif; ?>
 

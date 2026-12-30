@@ -86,7 +86,7 @@ use App\Libraries\FinancialCalculator as Calc;
         <section class="overflow-hidden rounded-2xl border border-cool-gray bg-white shadow-card">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-cool-gray bg-cloud-white px-4 py-3">
                 <a href="<?= site_url('penghimpunan/' . (int) $dep['id']) ?>" class="font-bold text-midnight hover:text-royal-blue hover:underline">
-                    Setoran #<?= (int) $dep['id'] ?> · <?= esc(Policy::SERVICES[$dep['service_code']] ?? $dep['service_code']) ?> (<?= esc(mpz_format_date($dep['deposit_date'])) ?>)
+                    Setoran #<?= (int) $dep['id'] ?> · <?= esc(Policy::serviceLabel((string) $dep['service_code'])) ?> (<?= esc(mpz_format_date($dep['deposit_date'])) ?>)
                 </a>
                 <span class="font-mono text-xs font-bold tabular-nums text-ok-ink">Kembali: <?= mpz_rupiah($dep['return_rp']) ?></span>
             </div>
@@ -105,10 +105,13 @@ use App\Libraries\FinancialCalculator as Calc;
                         <?php foreach ($dep['lines'] as $ln): ?>
                             <tr>
                                 <td class="px-4 py-2.5">
-                                    <div class="font-semibold text-midnight">
-                                        <?= esc($ln['item_name']) ?>
+                                    <div class="flex flex-wrap items-center gap-1.5 font-semibold text-midnight">
+                                        <span><?= esc($ln['item_name']) ?></span>
+                                        <?php if (! empty($ln['campaign_name'])): ?>
+                                            <span class="rounded-full bg-soft-blue px-2 py-0.5 text-[0.65rem] font-semibold text-royal-blue"><?= esc($ln['campaign_name']) ?></span>
+                                        <?php endif; ?>
                                         <?php if (isset($ln['default_bps']) && $ln['default_bps'] !== null && (int) $ln['bps'] !== (int) $ln['default_bps']): ?>
-                                            <span class="ml-1 rounded bg-warn-bg px-1.5 py-0.5 text-[0.65rem] font-semibold text-warn-ink">Custom</span>
+                                            <span class="rounded bg-warn-bg px-1.5 py-0.5 text-[0.65rem] font-semibold text-warn-ink">Custom</span>
                                         <?php endif; ?>
                                     </div>
                                     <?php if (! empty($ln['description'])): ?>

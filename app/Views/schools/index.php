@@ -44,6 +44,16 @@ $resetUrl  = site_url('sekolah-al-azhar');
             </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
+            <?php if ($canManage): ?>
+                <button
+                    type="button"
+                    data-dialog-open="add-school-dialog"
+                    class="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border-0 bg-royal-blue px-4 text-sm font-semibold text-white shadow-card hover:bg-royal-blue-hover"
+                >
+                    <span class="ms-icon ms-icon-sm" aria-hidden="true">add</span>
+                    <span>Tambah Sekolah</span>
+                </button>
+            <?php endif; ?>
             <a
                 href="<?= site_url('mpz') ?>"
                 class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[10px] border border-slate-300 bg-white px-4 text-sm font-semibold text-midnight transition-colors hover:bg-soft-blue hover:border-royal-blue/40 focus-visible:outline-2 focus-visible:outline-royal-blue"
@@ -293,6 +303,9 @@ $resetUrl  = site_url('sekolah-al-azhar');
                                     <td class="px-4 py-3.5 align-top text-xs text-slate-700">
                                         <div class="font-medium text-midnight"><?= esc($sc['city'] ?: '-') ?></div>
                                         <div class="text-slate-600"><?= esc($sc['province'] ?: '-') ?></div>
+                                        <?php if (! empty($sc['region_name'])): ?>
+                                            <div class="mt-0.5 inline-flex rounded-full bg-soft-blue px-2 py-0.5 text-[0.65rem] font-semibold text-royal-blue"><?= esc($sc['region_name']) ?></div>
+                                        <?php endif; ?>
                                     </td>
                                     <td class="px-4 py-3.5 align-top text-xs">
                                         <?php if (! empty($sc['phone_primary'])): ?>
@@ -337,6 +350,25 @@ $resetUrl  = site_url('sekolah-al-azhar');
                                             >
                                                 <span class="ms-icon ms-icon-sm" aria-hidden="true">info</span>
                                             </button>
+                                            <?php if ($canManage): ?>
+                                                <button
+                                                    type="button"
+                                                    data-dialog-open="edit-school-<?= $sid ?>"
+                                                    class="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-warn-bg text-warn-ink hover:bg-amber-200"
+                                                    title="Edit sekolah"
+                                                    aria-label="Edit <?= esc($sc['name']) ?>"
+                                                >
+                                                    <span class="ms-icon ms-icon-sm" aria-hidden="true">edit</span>
+                                                </button>
+                                                <?php if ($isBelumMitra): ?>
+                                                    <form method="post" action="<?= site_url('sekolah-al-azhar/' . $sid . '/hapus') ?>" class="inline" data-confirm="<?= esc('Hapus data sekolah ' . $sc['name'] . '?') ?>" data-confirm-btn="Ya, Hapus">
+                                                        <?= csrf_field() ?>
+                                                        <button type="submit" class="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border-0 bg-err-bg text-err-ink hover:bg-red-200" title="Hapus sekolah" aria-label="Hapus <?= esc($sc['name']) ?>">
+                                                            <span class="ms-icon ms-icon-sm" aria-hidden="true">delete</span>
+                                                        </button>
+                                                    </form>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
 
                                             <?php if ($isBelumMitra && $canManage): ?>
                                                 <button
@@ -348,6 +380,7 @@ $resetUrl  = site_url('sekolah-al-azhar');
                                                     data-school-level="<?= esc($sc['level']) ?>"
                                                     data-school-npsn="<?= esc((string) ($sc['npsn'] ?? '')) ?>"
                                                     data-school-group="<?= esc((string) $sc['source_group']) ?>"
+                                                    data-school-region-id="<?= (int) ($sc['region_id'] ?? 0) ?>"
                                                     data-school-location="<?= esc(trim($sc['city'] . ', ' . $sc['province'], ', ')) ?>"
                                                     data-school-email-type="<?= esc((string) ($sc['email_type'] ?? '')) ?>"
                                                     data-school-notes="<?= esc((string) ($sc['notes'] ?? '')) ?>"
@@ -470,6 +503,7 @@ $resetUrl  = site_url('sekolah-al-azhar');
                                         data-school-level="<?= esc($sc['level']) ?>"
                                         data-school-npsn="<?= esc((string) ($sc['npsn'] ?? '')) ?>"
                                         data-school-group="<?= esc((string) $sc['source_group']) ?>"
+                                        data-school-region-id="<?= (int) ($sc['region_id'] ?? 0) ?>"
                                         data-school-location="<?= esc(trim($sc['city'] . ', ' . $sc['province'], ', ')) ?>"
                                         data-school-email-type="<?= esc((string) ($sc['email_type'] ?? '')) ?>"
                                         data-school-notes="<?= esc((string) ($sc['notes'] ?? '')) ?>"
@@ -604,23 +638,39 @@ $resetUrl  = site_url('sekolah-al-azhar');
                     </label>
                 </div>
 
+                <?php
+                $schIntChannels = [];
+                $schExtChannels = [];
+                foreach (($channels ?? []) as $ch) {
+                    if (strtoupper((string) ($ch['parent_type'] ?? 'INTERNAL')) === 'EXTERNAL') {
+                        $schExtChannels[] = $ch;
+                    } else {
+                        $schIntChannels[] = $ch;
+                    }
+                }
+                ?>
                 <div class="space-y-3" data-ps-create-fields>
                     <div>
-                        <label for="ps_aff" class="mb-1 block text-sm font-semibold text-midnight">Kanal Kemitraan *</label>
-                        <select id="ps_aff" name="affiliation_type" class="<?= $selectTw ?>" data-school-aff-select="1" required>
-                            <option value="">Pilih kanal...</option>
-                            <option value="INTERNAL">Internal (Jaringan Al Azhar)</option>
-                            <option value="EXTERNAL">Eksternal</option>
+                        <label for="ps_channel_id" class="mb-1 block text-sm font-semibold text-midnight">Kanal Kemitraan *</label>
+                        <select id="ps_channel_id" name="channel_id" class="<?= $selectTw ?>" required>
+                            <option value="">Pilih kanal kemitraan...</option>
+                            <?php if ($schIntChannels !== []): ?>
+                                <optgroup label="Internal">
+                                    <?php foreach ($schIntChannels as $ch): ?>
+                                        <option value="<?= (int) $ch['id'] ?>" data-code="<?= esc((string) ($ch['code'] ?? '')) ?>" data-parent-type="INTERNAL"><?= esc($ch['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
+                            <?php endif; ?>
+                            <?php if ($schExtChannels !== []): ?>
+                                <optgroup label="Eksternal">
+                                    <?php foreach ($schExtChannels as $ch): ?>
+                                        <option value="<?= (int) $ch['id'] ?>" data-code="<?= esc((string) ($ch['code'] ?? '')) ?>" data-parent-type="EXTERNAL"><?= esc($ch['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
+                            <?php endif; ?>
                         </select>
                     </div>
-
-                    <div class="hidden" data-school-internal-wrap="1">
-                        <label for="ps_internal_type" class="mb-1 block text-sm font-semibold text-midnight">Status Internal *</label>
-                        <select id="ps_internal_type" name="internal_type" class="<?= $selectTw ?>">
-                            <option value="MITRA">Mitra</option>
-                            <option value="CABANG">Cabang</option>
-                        </select>
-                    </div>
+                    <p class="text-xs text-slate-500">Penetapan Regional unit dilakukan di menu <strong>Master Data → Data Regional</strong>.</p>
                 </div>
 
                 <p class="text-xs text-slate-600">
@@ -653,19 +703,23 @@ $resetUrl  = site_url('sekolah-al-azhar');
 
             <div class="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-5">
                 <div>
-                    <label for="bulk_ps_aff" class="mb-1 block text-sm font-semibold text-midnight">Kanal Kemitraan *</label>
-                    <select id="bulk_ps_aff" name="affiliation_type" class="<?= $selectTw ?>" data-school-aff-select="1" required>
-                        <option value="">Pilih kanal...</option>
-                        <option value="INTERNAL">Internal (Jaringan Al Azhar)</option>
-                        <option value="EXTERNAL">Eksternal</option>
-                    </select>
-                </div>
-
-                <div class="hidden" data-school-internal-wrap="1">
-                    <label for="bulk_ps_internal_type" class="mb-1 block text-sm font-semibold text-midnight">Status Internal *</label>
-                    <select id="bulk_ps_internal_type" name="internal_type" class="<?= $selectTw ?>">
-                        <option value="MITRA">Mitra</option>
-                        <option value="CABANG">Cabang</option>
+                    <label for="bulk_ps_channel_id" class="mb-1 block text-sm font-semibold text-midnight">Kanal Kemitraan *</label>
+                    <select id="bulk_ps_channel_id" name="channel_id" class="<?= $selectTw ?>" required>
+                        <option value="">Pilih kanal kemitraan...</option>
+                        <?php if ($schIntChannels !== []): ?>
+                            <optgroup label="Internal">
+                                <?php foreach ($schIntChannels as $ch): ?>
+                                    <option value="<?= (int) $ch['id'] ?>"><?= esc($ch['name']) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endif; ?>
+                        <?php if ($schExtChannels !== []): ?>
+                            <optgroup label="Eksternal">
+                                <?php foreach ($schExtChannels as $ch): ?>
+                                    <option value="<?= (int) $ch['id'] ?>"><?= esc($ch['name']) ?></option>
+                                <?php endforeach; ?>
+                            </optgroup>
+                        <?php endif; ?>
                     </select>
                 </div>
 
@@ -680,5 +734,147 @@ $resetUrl  = site_url('sekolah-al-azhar');
             </div>
         </form>
     </dialog>
+
+    <!-- Add School Dialog -->
+    <dialog id="add-school-dialog" class="app-dialog mpz-quick-dialog w-[min(94vw,38rem)] rounded-2xl border-0 bg-white p-0 shadow-dialog">
+        <div class="flex items-center justify-between border-b border-cool-gray px-5 py-4">
+            <h2 class="text-base font-bold text-midnight">Tambah Data Sekolah</h2>
+            <button type="button" class="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-slate-600 hover:bg-slate-100" data-dialog-close="1"><span class="ms-icon">close</span></button>
+        </div>
+        <form method="post" action="<?= site_url('sekolah-al-azhar') ?>" class="space-y-4 p-5">
+            <?= csrf_field() ?>
+            <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div class="sm:col-span-2">
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Nama Sekolah *</label>
+                    <input type="text" name="name" class="<?= $inputTw ?>" maxlength="200" placeholder="SD Islam Al Azhar ..." required>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Jenjang *</label>
+                    <select name="level" class="<?= $selectTw ?>" required>
+                        <?php foreach (['TK', 'SD', 'SMP', 'SMA'] as $lv): ?>
+                            <option value="<?= $lv ?>"><?= $lv ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">NPSN</label>
+                    <input type="text" name="npsn" class="<?= $inputTw ?> font-mono" maxlength="20" placeholder="Opsional">
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Kelompok *</label>
+                    <select name="source_group" class="<?= $selectTw ?>" required>
+                        <option value="YPI Al Azhar">YPI Al Azhar</option>
+                        <option value="Indikasi mitra">Indikasi mitra</option>
+                        <option value="Perlu konfirmasi">Perlu konfirmasi</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Regional</label>
+                    <select name="region_id" class="<?= $selectTw ?>">
+                        <option value="0">Otomatis / Opsional</option>
+                        <?php foreach (($regions ?? []) as $rg): ?>
+                            <option value="<?= (int) $rg['id'] ?>"><?= esc($rg['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Provinsi *</label>
+                    <input type="text" name="province" class="<?= $inputTw ?>" maxlength="100" required>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Kota / Kab *</label>
+                    <input type="text" name="city" class="<?= $inputTw ?>" maxlength="100" required>
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Telepon</label>
+                    <input type="text" name="phone_primary" class="<?= $inputTw ?>" maxlength="40">
+                </div>
+                <div>
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Email</label>
+                    <input type="email" name="email" class="<?= $inputTw ?>" maxlength="191">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="mb-1 block text-sm font-semibold text-midnight">Alamat</label>
+                    <textarea name="address" rows="2" class="<?= $inputTw ?>"></textarea>
+                </div>
+            </div>
+            <div class="flex justify-end gap-2 border-t border-cool-gray pt-3">
+                <button type="button" class="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border border-slate-300 bg-white px-4 text-sm font-semibold text-midnight hover:bg-soft-blue" data-dialog-close="1">Batal</button>
+                <button type="submit" class="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border-0 bg-royal-blue px-5 text-sm font-semibold text-white hover:bg-royal-blue-hover">Simpan Sekolah</button>
+            </div>
+        </form>
+    </dialog>
+
+    <?php foreach ($schools as $sc): ?>
+        <?php $sid = (int) $sc['id']; ?>
+        <dialog id="edit-school-<?= $sid ?>" class="app-dialog mpz-quick-dialog w-[min(94vw,38rem)] rounded-2xl border-0 bg-white p-0 shadow-dialog">
+            <div class="flex items-center justify-between border-b border-cool-gray px-5 py-4">
+                <h2 class="text-base font-bold text-midnight">Edit Data Sekolah</h2>
+                <button type="button" class="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-slate-600 hover:bg-slate-100" data-dialog-close="1"><span class="ms-icon">close</span></button>
+            </div>
+            <form method="post" action="<?= site_url('sekolah-al-azhar/' . $sid . '/update') ?>" class="space-y-4 p-5">
+                <?= csrf_field() ?>
+                <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div class="sm:col-span-2">
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Nama Sekolah *</label>
+                        <input type="text" name="name" class="<?= $inputTw ?>" value="<?= esc($sc['name']) ?>" maxlength="200" required>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Jenjang *</label>
+                        <select name="level" class="<?= $selectTw ?>" required>
+                            <?php foreach (['TK', 'SD', 'SMP', 'SMA'] as $lv): ?>
+                                <option value="<?= $lv ?>" <?= ($sc['level'] ?? '') === $lv ? 'selected' : '' ?>><?= $lv ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">NPSN</label>
+                        <input type="text" name="npsn" class="<?= $inputTw ?> font-mono" value="<?= esc((string) ($sc['npsn'] ?? '')) ?>" maxlength="20">
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Kelompok *</label>
+                        <select name="source_group" class="<?= $selectTw ?>" required>
+                            <?php foreach (['YPI Al Azhar', 'Indikasi mitra', 'Perlu konfirmasi'] as $gr): ?>
+                                <option value="<?= esc($gr) ?>" <?= ($sc['source_group'] ?? '') === $gr ? 'selected' : '' ?>><?= esc($gr) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Regional</label>
+                        <select name="region_id" class="<?= $selectTw ?>">
+                            <option value="0">Belum ditetapkan</option>
+                            <?php foreach (($regions ?? []) as $rg): ?>
+                                <option value="<?= (int) $rg['id'] ?>" <?= (int) ($sc['region_id'] ?? 0) === (int) $rg['id'] ? 'selected' : '' ?>><?= esc($rg['name']) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Provinsi *</label>
+                        <input type="text" name="province" class="<?= $inputTw ?>" value="<?= esc((string) ($sc['province'] ?? '')) ?>" maxlength="100" required>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Kota / Kab *</label>
+                        <input type="text" name="city" class="<?= $inputTw ?>" value="<?= esc((string) ($sc['city'] ?? '')) ?>" maxlength="100" required>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Telepon</label>
+                        <input type="text" name="phone_primary" class="<?= $inputTw ?>" value="<?= esc((string) ($sc['phone_primary'] ?? '')) ?>" maxlength="40">
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Email</label>
+                        <input type="email" name="email" class="<?= $inputTw ?>" value="<?= esc((string) ($sc['email'] ?? '')) ?>" maxlength="191">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="mb-1 block text-sm font-semibold text-midnight">Alamat</label>
+                        <textarea name="address" rows="2" class="<?= $inputTw ?>"><?= esc((string) ($sc['address'] ?? '')) ?></textarea>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 border-t border-cool-gray pt-3">
+                    <button type="button" class="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border border-slate-300 bg-white px-4 text-sm font-semibold text-midnight hover:bg-soft-blue" data-dialog-close="1">Batal</button>
+                    <button type="submit" class="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] border-0 bg-royal-blue px-5 text-sm font-semibold text-white hover:bg-royal-blue-hover">Simpan Perubahan</button>
+                </div>
+            </form>
+        </dialog>
+    <?php endforeach; ?>
 <?php endif; ?>
 <?= $this->endSection() ?>

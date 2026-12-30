@@ -5,8 +5,8 @@
 $canManage      = in_array('mpz.manage', $currentUser['permissions'] ?? [], true);
 $canManageUsers = ! empty(array_intersect(['users.manage', 'mpz_users.manage'], $currentUser['permissions'] ?? []));
 $hasKpw         = in_array($filters['is_kpw'], ['0', '1'], true);
-$hasAdvancedFilters = $filters['affiliation'] !== '' || ($filters['bank_status'] ?? '') !== '' || $filters['entity_group'] !== '' || $filters['region_id'] > 0 || $filters['status'] !== '' || (int) $filters['per_page'] !== 25;
-$hasFilters         = $hasAdvancedFilters || $filters['q'] !== '' || $filters['unit_id'] > 0 || $filters['category_id'] > 0 || ($filters['pic_status'] ?? '') !== '' || ($filters['quick'] ?? '') !== '' || $filters['province'] !== '' || $hasKpw;
+$hasAdvancedFilters = $filters['affiliation'] !== '' || ($filters['bank_status'] ?? '') !== '' || $filters['entity_group'] !== '' || ($filters['pic_status'] ?? '') !== '' || $filters['province'] !== '' || $filters['status'] !== '' || (int) $filters['per_page'] !== 25;
+$hasFilters         = $hasAdvancedFilters || $filters['q'] !== '' || $filters['unit_id'] > 0 || $filters['category_id'] > 0 || $filters['region_id'] > 0 || ($filters['channel_id'] ?? 0) > 0 || ($filters['quick'] ?? '') !== '' || $hasKpw;
 
 $qCounts = $quickCounts ?? ['all' => (int) $pager->getTotal(), 'no_pic' => 0, 'no_bank' => 0, 'incomplete' => 0, 'inactive' => 0];
 
@@ -17,6 +17,7 @@ $buildQueryUrl = static function (string $basePath, array $overrides = []) use (
         'category_id'  => $filters['category_id'] > 0 ? $filters['category_id'] : '',
         'unit_id'      => $filters['unit_id'] > 0 ? $filters['unit_id'] : '',
         'region_id'    => $filters['region_id'] > 0 ? $filters['region_id'] : '',
+        'channel_id'   => ($filters['channel_id'] ?? 0) > 0 ? $filters['channel_id'] : '',
         'affiliation'  => $filters['affiliation'],
         'pic_status'   => $filters['pic_status'] ?? '',
         'bank_status'  => $filters['bank_status'] ?? '',
@@ -102,7 +103,7 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
             hx-select="#mpz-results"
             hx-swap="outerHTML"
             hx-push-url="true"
-            hx-trigger="submit, change from:#filter_category_id, change from:#filter_pic_status, change from:#filter_province, change from:#filter_affiliation, change from:#filter_bank_status, change from:#filter_status, change from:#filter_per_page, keyup changed delay:300ms from:#q"
+            hx-trigger="submit, change from:#filter_category_id, change from:#filter_pic_status, change from:#filter_province, change from:#filter_region_id, change from:#filter_channel_id, change from:#filter_affiliation, change from:#filter_bank_status, change from:#filter_status, change from:#filter_per_page, keyup changed delay:300ms from:#q"
             hx-indicator="#mpz-filter-indicator"
         >
             <input type="hidden" name="sort" value="<?= esc($filters['sort']) ?>">
@@ -112,7 +113,7 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
                 <input type="hidden" name="is_kpw" value="<?= esc($filters['is_kpw']) ?>">
             <?php endif; ?>
 
-            <div class="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,0.95fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+            <div class="grid grid-cols-1 items-end gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,0.95fr)_minmax(0,0.95fr)_minmax(0,0.95fr)_auto]">
                 <div class="md:col-span-2 xl:col-span-1">
                     <label for="q" class="mb-1 block text-xs font-semibold text-slate-600">Search</label>
                     <div class="flex items-stretch">
@@ -143,20 +144,21 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
                 </div>
 
                 <div>
-                    <label for="filter_pic_status" class="mb-1 block text-xs font-semibold text-slate-600">Akun PIC</label>
-                    <select id="filter_pic_status" name="pic_status" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Akun PIC">
-                        <option value="">Semua Akun PIC</option>
-                        <option value="has_pic" <?= ($filters['pic_status'] ?? '') === 'has_pic' ? 'selected' : '' ?>>Sudah Punya Akun</option>
-                        <option value="no_pic" <?= ($filters['pic_status'] ?? '') === 'no_pic' ? 'selected' : '' ?>>Belum Punya Akun</option>
+                    <label for="filter_region_id" class="mb-1 block text-xs font-semibold text-slate-600">Regional</label>
+                    <select id="filter_region_id" name="region_id" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Regional">
+                        <option value="0">Semua Regional</option>
+                        <?php foreach (($regions ?? []) as $rg): ?>
+                            <option value="<?= (int) $rg['id'] ?>" <?= (int) ($filters['region_id'] ?? 0) === (int) $rg['id'] ? 'selected' : '' ?>><?= esc($rg['name']) ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
 
                 <div>
-                    <label for="filter_province" class="mb-1 block text-xs font-semibold text-slate-600">Provinsi</label>
-                    <select id="filter_province" name="province" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Provinsi">
-                        <option value="">Semua Provinsi</option>
-                        <?php foreach ($provinces as $prov): ?>
-                            <option value="<?= esc($prov) ?>" <?= $filters['province'] === $prov ? 'selected' : '' ?>><?= esc($prov) ?></option>
+                    <label for="filter_channel_id" class="mb-1 block text-xs font-semibold text-slate-600">Kanal</label>
+                    <select id="filter_channel_id" name="channel_id" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Kanal">
+                        <option value="0">Semua Kanal</option>
+                        <?php foreach (($channels ?? []) as $ch): ?>
+                            <option value="<?= (int) $ch['id'] ?>" <?= (int) ($filters['channel_id'] ?? 0) === (int) $ch['id'] ? 'selected' : '' ?>><?= esc($ch['name']) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -174,8 +176,26 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
             </div>
 
             <details class="mt-3" <?= $hasAdvancedFilters ? 'open' : '' ?>>
-                <summary class="w-fit cursor-pointer rounded-md py-1 text-xs font-semibold text-royal-blue hover:text-info-ink focus-visible:outline-2 focus-visible:outline-royal-blue">Filter lainnya (Afiliasi, Status Rekening, Status Kemitraan, Baris per halaman)</summary>
-                <div class="mt-2.5 grid grid-cols-1 gap-3 border-t border-cool-gray/70 pt-3 sm:grid-cols-2 lg:grid-cols-4">
+                <summary class="w-fit cursor-pointer rounded-md py-1 text-xs font-semibold text-royal-blue hover:text-info-ink focus-visible:outline-2 focus-visible:outline-royal-blue">Filter lainnya (Akun PIC, Provinsi, Afiliasi, Status Rekening, Status Kemitraan, Baris per halaman)</summary>
+                <div class="mt-2.5 grid grid-cols-1 gap-3 border-t border-cool-gray/70 pt-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div>
+                        <label for="filter_pic_status" class="mb-1 block text-xs font-semibold text-slate-600">Akun PIC</label>
+                        <select id="filter_pic_status" name="pic_status" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Akun PIC">
+                            <option value="">Semua Akun PIC</option>
+                            <option value="has_pic" <?= ($filters['pic_status'] ?? '') === 'has_pic' ? 'selected' : '' ?>>Sudah Punya Akun</option>
+                            <option value="no_pic" <?= ($filters['pic_status'] ?? '') === 'no_pic' ? 'selected' : '' ?>>Belum Punya Akun</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="filter_province" class="mb-1 block text-xs font-semibold text-slate-600">Provinsi</label>
+                        <select id="filter_province" name="province" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Provinsi">
+                            <option value="">Semua Provinsi</option>
+                            <?php foreach ($provinces as $prov): ?>
+                                <option value="<?= esc($prov) ?>" <?= $filters['province'] === $prov ? 'selected' : '' ?>><?= esc($prov) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
                     <div>
                         <label for="filter_affiliation" class="mb-1 block text-xs font-semibold text-slate-600">Afiliasi</label>
                         <select id="filter_affiliation" name="affiliation" class="tw-select w-full" data-tom-select="1" data-placeholder="Semua Afiliasi">
@@ -300,9 +320,9 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
                                         <span class="ms-icon text-sm" aria-hidden="true"><?= $sortIcon('name') ?></span>
                                     </a>
                                 </th>
-                                <th scope="col" role="columnheader" class="w-[10rem] bg-table-head px-3 py-3.5 text-left text-[0.7rem] font-bold uppercase tracking-wider text-slate-600">
+                                <th scope="col" role="columnheader" class="w-[10.5rem] bg-table-head px-3 py-3.5 text-left text-[0.7rem] font-bold uppercase tracking-wider text-slate-600">
                                     <a class="inline-flex items-center gap-0.5 text-slate-600 hover:text-royal-blue focus-visible:outline-2 focus-visible:outline-royal-blue" href="<?= esc($buildSortUrl('affiliation')) ?>" hx-get="<?= esc($buildSortUrl('affiliation')) ?>" hx-target="#mpz-results" hx-select="#mpz-results" hx-swap="outerHTML" hx-push-url="true">
-                                        <span>AFILIASI</span>
+                                        <span>KANAL &amp; REGIONAL</span>
                                         <span class="ms-icon text-sm" aria-hidden="true"><?= $sortIcon('affiliation') ?></span>
                                     </a>
                                 </th>
@@ -329,15 +349,18 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
                                 $affType     = strtoupper((string) ($unit['affiliation_type'] ?? 'INTERNAL'));
                                 $intType     = strtoupper((string) ($unit['internal_type'] ?? ''));
                                 $affLabel    = mpz_affiliation_label($affType, $intType);
+                                $channelDisp = trim((string) ($unit['channel_name'] ?? '')) !== '' ? (string) $unit['channel_name'] : $affLabel;
                                 $affBadgeTw  = $affType === 'EXTERNAL'
                                     ? 'bg-ext-bg text-ext-ink'
                                     : ($intType === 'CABANG' ? 'bg-info-bg text-info-ink' : 'bg-ok-bg text-ok-ink');
                                 $locSummary  = mpz_format_location($unit);
                                 $editAttrs   = sprintf(
-                                    'data-edit-url="%s" data-unit-id="%d" data-category-id="%d" data-name="%s" data-affiliation="%s" data-internal-type="%s" data-pic-name="%s" data-phone="%s" data-email="%s" data-province="%s" data-city="%s" data-district="%s" data-subdistrict="%s" data-postal-code="%s" data-address="%s" data-username="%s" data-active-pics="%d" data-bank-name="%s" data-bank-last4="%s"',
+                                    'data-edit-url="%s" data-unit-id="%d" data-category-id="%d" data-channel-id="%d" data-region-id="%d" data-name="%s" data-affiliation="%s" data-internal-type="%s" data-pic-name="%s" data-phone="%s" data-email="%s" data-province="%s" data-city="%s" data-district="%s" data-subdistrict="%s" data-postal-code="%s" data-address="%s" data-username="%s" data-active-pics="%d" data-bank-name="%s" data-bank-last4="%s"',
                                     esc(site_url('mpz/' . $unit['id'] . '/update')),
                                     (int) $unit['id'],
                                     (int) $unit['category_id'],
+                                    (int) ($unit['channel_id'] ?? 0),
+                                    (int) ($unit['region_id'] ?? 0),
                                     esc((string) $unit['name']),
                                     esc($affType),
                                     esc($intType),
@@ -375,9 +398,9 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
                                             </div>
                                         <?php endif; ?>
                                     </td>
-                                    <td role="cell" class="align-middle px-3 py-3 text-sm max-lg:p-0" data-label="Afiliasi">
+                                    <td role="cell" class="align-middle px-3 py-3 text-sm max-lg:p-0" data-label="Kanal &amp; Regional">
                                         <span class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.7rem] font-bold whitespace-nowrap <?= $affBadgeTw ?>">
-                                            <?= esc($affLabel) ?>
+                                            <?= esc($channelDisp) ?>
                                         </span>
                                         <?php if (! empty($unit['region_name'])): ?>
                                             <div class="mt-0.5 text-xs text-slate-600"><?= esc($unit['region_name']) ?></div>
@@ -488,17 +511,23 @@ $nativeSelectTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-whi
 
     <?php if ($canManage): ?>
         <?= view('mpz/quick_dialog', [
-            'mode'         => 'create',
-            'categories'   => $activeCategories ?? $categories,
-            'categoryMeta' => $createCategoryMeta ?? [],
-            'provinces'    => $provinces ?? [],
+            'mode'               => 'create',
+            'categories'         => $activeCategories ?? $categories,
+            'channels'           => $channels ?? [],
+            'regions'            => $regions ?? [],
+            'unpartneredSchools' => $unpartneredSchools ?? [],
+            'categoryMeta'       => $createCategoryMeta ?? [],
+            'provinces'          => $provinces ?? [],
         ]) ?>
 
         <?= view('mpz/quick_dialog', [
-            'mode'         => 'edit',
-            'categories'   => $categories,
-            'categoryMeta' => $editCategoryMeta ?? [],
-            'provinces'    => $provinces ?? [],
+            'mode'               => 'edit',
+            'categories'         => $categories,
+            'channels'           => $channels ?? [],
+            'regions'            => $regions ?? [],
+            'unpartneredSchools' => [],
+            'categoryMeta'       => $editCategoryMeta ?? [],
+            'provinces'          => $provinces ?? [],
         ]) ?>
 
         <dialog id="toggle-mpz-status-dialog" class="app-dialog w-[min(30rem,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-cool-gray bg-white p-0 shadow-dialog" aria-labelledby="toggle-mpz-status-title">

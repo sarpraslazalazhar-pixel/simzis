@@ -6,8 +6,6 @@ use App\Libraries\BankAccountCrypto;
 use App\Libraries\MpzPicAccessService;
 use App\Models\MpzBankAccountModel;
 use App\Models\MpzCategoryModel;
-use App\Models\MpzFoundationModel;
-use App\Models\MpzGroupMemberModel;
 use App\Models\MpzUnitModel;
 use App\Models\RegionMembershipModel;
 use App\Models\RegionModel;
@@ -23,6 +21,10 @@ class MpzUnitController extends BaseController
         $units      = $unitModel->paginate($filters['per_page']);
         $categories = (new MpzCategoryModel())->orderBy('sort_order', 'ASC')->orderBy('name', 'ASC')->findAll();
         $activeCats = array_values(array_filter($categories, static fn (array $c): bool => (int) ($c['is_active'] ?? 0) === 1));
+        $regions    = (new RegionModel())->where('status', 'ACTIVE')->orderBy('name', 'ASC')->findAll();
+        $channels   = Database::connect()->tableExists('channels')
+            ? Database::connect()->table('channels')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
 
         return $this->renderView('mpz/index', [
             'pageTitle'          => 'Database MPZ',
@@ -32,6 +34,9 @@ class MpzUnitController extends BaseController
             'quickCounts'        => $this->computeQuickCounts($filters, $allowed),
             'categories'         => $categories,
             'activeCategories'   => $activeCats,
+            'regions'            => $regions,
+            'channels'           => $channels,
+            'unpartneredSchools' => $this->loadUnpartneredSchools(),
             'provinces'          => mpz_indonesian_provinces(),
             'createCategoryMeta' => $this->buildCategoryFormMeta($activeCats),
             'editCategoryMeta'   => $this->buildCategoryFormMeta($categories),
@@ -65,9 +70,10 @@ class MpzUnitController extends BaseController
             'Kategori',
             'Nama MPZ',
             'Afiliasi',
+            'Kanal',
             'Jenis Internal',
             'Yayasan Pengelola',
-            'Wilayah',
+            'Regional',
             'Alamat',
             'Kodepos',
             'Provinsi',
@@ -89,6 +95,7 @@ class MpzUnitController extends BaseController
                 $sanitize((string) ($row['category_name'] ?? $row['category_code'] ?? '')),
                 $sanitize((string) ($row['name'] ?? '')),
                 $sanitize((string) (mpz_affiliation_types()[strtoupper((string) ($row['affiliation_type'] ?? 'INTERNAL'))] ?? ($row['affiliation_type'] ?? 'Internal'))),
+                $sanitize((string) ($row['channel_name'] ?? '')),
                 $sanitize(strtoupper((string) ($row['affiliation_type'] ?? '')) === 'EXTERNAL' ? '' : (mpz_internal_types()[strtoupper((string) ($row['internal_type'] ?? ''))] ?? '')),
                 $sanitize((string) ($row['foundation_name'] ?? '')),
                 $sanitize((string) ($row['region_name'] ?? '')),
@@ -136,6 +143,10 @@ class MpzUnitController extends BaseController
     public function create(): string
     {
         $categories = (new MpzCategoryModel())->where('is_active', 1)->orderBy('sort_order', 'ASC')->orderBy('name', 'ASC')->findAll();
+        $regions    = (new RegionModel())->where('status', 'ACTIVE')->orderBy('name', 'ASC')->findAll();
+        $channels   = Database::connect()->tableExists('channels')
+            ? Database::connect()->table('channels')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
 
         return $this->renderView('mpz/form', [
             'pageTitle'          => 'Tambah Data MPZ',
@@ -145,6 +156,9 @@ class MpzUnitController extends BaseController
             'primaryPicUsername' => '',
             'activePicCount'     => 0,
             'categories'         => $categories,
+            'regions'            => $regions,
+            'channels'           => $channels,
+            'unpartneredSchools' => $this->loadUnpartneredSchools(),
             'categoryMeta'       => $this->buildCategoryFormMeta($categories),
             'provinces'          => mpz_indonesian_provinces(),
         ]);
@@ -175,7 +189,7 @@ class MpzUnitController extends BaseController
             return $this->redirectBackWithSafeInput('Format email tidak valid.', $fromModal ? 'add-mpz-dialog' : null);
         }
 
-        $affiliation = $this->resolveAffiliationInput(null, $category);
+        $affiliation = $this->resolveChannelAndAffiliation(null, $category);
         if (! $affiliation['ok']) {
             return $this->redirectBackWithSafeInput((string) $affiliation['error'], $fromModal ? 'add-mpz-dialog' : null);
         }
@@ -204,7 +218,7 @@ class MpzUnitController extends BaseController
 
         $rules = [
             'name'               => 'required|min_length[3]|max_length[180]',
-            'foundation_name'    => 'permit_empty|max_length[160]|is_not_unique[mpz_foundations.name]',
+            'foundation_name'    => 'permit_empty|max_length[160]',
             'category_id'        => 'required|is_natural_no_zero',
             'region_id'          => 'permit_empty|is_natural',
             'leader_title'       => 'required|max_length[80]',
@@ -279,13 +293,15 @@ class MpzUnitController extends BaseController
         $db->transBegin();
 
         try {
-            $code   = 'MPZ-' . strtoupper(bin2hex(random_bytes(8)));
+            $channelId = $affiliation['channel_id'];
+            $code      = 'MPZ-' . strtoupper(bin2hex(random_bytes(8)));
             $unitId = (int) (new MpzUnitModel())->insert([
                 'code'               => $code,
                 'legacy_ref'         => trim((string) $this->request->getPost('legacy_ref')) ?: null,
                 'name'               => $dataToValidate['name'],
                 'foundation_name'    => trim($foundationName) ?: null,
                 'category_id'        => $categoryId,
+                'channel_id'         => $channelId,
                 'affiliation_type'   => $affiliation['affiliation_type'],
                 'internal_type'      => $affiliation['internal_type'],
                 'region_id'          => $regionId > 0 ? $regionId : null,
@@ -322,6 +338,22 @@ class MpzUnitController extends BaseController
                     'change_reason' => 'Penempatan wilayah awal saat pendaftaran unit.',
                     'created_by'    => $actor['id'],
                 ]);
+            }
+
+            $internalSchoolId = (int) ($this->request->getPost('internal_school_id') ?? 0);
+            if ($internalSchoolId > 0 && $db->tableExists('internal_schools')) {
+                $schoolRow = $db->table('internal_schools')
+                    ->where('id', $internalSchoolId)
+                    ->where('mpz_unit_id', null)
+                    ->get(1)
+                    ->getRowArray();
+                if ($schoolRow !== null) {
+                    $db->table('internal_schools')->where('id', $internalSchoolId)->update([
+                        'mpz_unit_id'  => $unitId,
+                        'partnered_at' => gmdate('Y-m-d H:i:s'),
+                        'partnered_by' => $actor['id'],
+                    ]);
+                }
             }
 
             $bankAdded = $this->saveOptionalBankAccount($unitId, $actor);
@@ -361,11 +393,17 @@ class MpzUnitController extends BaseController
             return $this->forbiddenResponse('Anda tidak memiliki izin melihat unit MPZ ini.', 'MPZ_UNIT', (string) $id);
         }
 
-        $db   = Database::connect();
-        $unit = $db->table('mpz_units u')
-            ->select('u.*, c.name AS category_name, c.code AS category_code, c.entity_group, r.name AS region_name, r.foundation_name AS region_foundation, r.relationship_type AS region_type')
+        $db         = Database::connect();
+        $hasChanTbl = $db->tableExists('channels');
+        $chanSelect = $hasChanTbl ? ', ch.name AS channel_name, ch.code AS channel_code' : '';
+        $unitQuery  = $db->table('mpz_units u')
+            ->select("u.*, c.name AS category_name, c.code AS category_code, c.entity_group, r.name AS region_name, r.foundation_name AS region_foundation, r.relationship_type AS region_type{$chanSelect}")
             ->join('mpz_categories c', 'c.id = u.category_id')
-            ->join('regions r', 'r.id = u.region_id', 'left')
+            ->join('regions r', 'r.id = u.region_id', 'left');
+        if ($hasChanTbl) {
+            $unitQuery->join('channels ch', 'ch.id = u.channel_id', 'left');
+        }
+        $unit = $unitQuery
             ->where('u.id', $id)
             ->where('u.deleted_at', null)
             ->get()
@@ -501,6 +539,11 @@ class MpzUnitController extends BaseController
             ->orderBy('id', 'DESC')
             ->first();
 
+        $regions  = (new RegionModel())->where('status', 'ACTIVE')->orderBy('name', 'ASC')->findAll();
+        $channels = $db->tableExists('channels')
+            ? $db->table('channels')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
+
         return $this->renderView('mpz/form', [
             'pageTitle'          => 'Edit ' . $unit['name'],
             'activeMenu'         => 'mpz',
@@ -510,6 +553,8 @@ class MpzUnitController extends BaseController
             'primaryPicUsername' => (string) ($picRows[0]['username'] ?? ''),
             'activePicCount'     => count($picRows),
             'categories'         => $categories,
+            'regions'            => $regions,
+            'channels'           => $channels,
             'categoryMeta'       => $this->buildCategoryFormMeta($categories),
             'provinces'          => mpz_indonesian_provinces(),
         ]);
@@ -555,7 +600,7 @@ class MpzUnitController extends BaseController
             return $this->redirectBackWithSafeInput('Format email tidak valid.', $fromModal ? 'edit-mpz-dialog' : null);
         }
 
-        $affiliation = $this->resolveAffiliationInput($unit, $category);
+        $affiliation = $this->resolveChannelAndAffiliation($unit, $category);
         if (! $affiliation['ok']) {
             return $this->redirectBackWithSafeInput((string) $affiliation['error'], $fromModal ? 'edit-mpz-dialog' : null);
         }
@@ -584,7 +629,7 @@ class MpzUnitController extends BaseController
 
         $rules = [
             'name'               => 'required|min_length[3]|max_length[180]',
-            'foundation_name'    => 'permit_empty|max_length[160]|is_not_unique[mpz_foundations.name]',
+            'foundation_name'    => 'permit_empty|max_length[160]',
             'category_id'        => 'required|is_natural_no_zero',
             'region_id'          => 'permit_empty|is_natural',
             'leader_title'       => 'required|max_length[80]',
@@ -646,9 +691,11 @@ class MpzUnitController extends BaseController
         $db->transBegin();
 
         try {
+            $channelId = $affiliation['channel_id'];
             $updatePayload = [
                 'name'               => $dataToValidate['name'],
                 'category_id'        => $categoryId,
+                'channel_id'         => $channelId,
                 'affiliation_type'   => $affiliation['affiliation_type'],
                 'internal_type'      => $affiliation['internal_type'],
                 'pic_name'           => $dataToValidate['pic_name'] !== '' ? $dataToValidate['pic_name'] : null,
@@ -863,14 +910,15 @@ class MpzUnitController extends BaseController
                 ])
                 ->update();
 
-            (new MpzGroupMemberModel())
-                ->where('unit_id', $id)
-                ->where('valid_to', null)
-                ->set([
-                    'valid_to'      => $today,
-                    'change_reason' => 'Unit MPZ dihapus: ' . $reason,
-                ])
-                ->update();
+            if ($db->tableExists('mpz_group_members')) {
+                $db->table('mpz_group_members')
+                    ->where('unit_id', $id)
+                    ->where('valid_to', null)
+                    ->update([
+                        'valid_to'      => $today,
+                        'change_reason' => 'Unit MPZ dihapus: ' . $reason,
+                    ]);
+            }
 
             $revoked = (new MpzPicAccessService($this->audit))->revokeAllForDeletedUnit($id, $reason, $actor);
 
@@ -955,6 +1003,7 @@ class MpzUnitController extends BaseController
             'category_id'  => (int) ($this->request->getGet('category_id') ?? 0),
             'unit_id'      => (int) ($this->request->getGet('unit_id') ?? 0),
             'region_id'    => (int) ($this->request->getGet('region_id') ?? 0),
+            'channel_id'   => (int) ($this->request->getGet('channel_id') ?? 0),
             'affiliation'  => $affiliation,
             'quick'        => $quick,
             'pic_status'   => $picStatus,
@@ -1078,6 +1127,9 @@ class MpzUnitController extends BaseController
         if ($filters['region_id'] > 0) {
             $target->where('mpz_units.region_id', $filters['region_id']);
         }
+        if (($filters['channel_id'] ?? 0) > 0) {
+            $target->where('mpz_units.channel_id', (int) $filters['channel_id']);
+        }
         if ($includeAffiliation) {
             if ($filters['affiliation'] === 'INTERNAL') {
                 $target->where('mpz_units.affiliation_type', 'INTERNAL');
@@ -1139,7 +1191,9 @@ class MpzUnitController extends BaseController
             $unitModel->whereIn('mpz_units.id', $allowed ?: [0]);
         }
 
-        $unitModel->select('mpz_units.*, mpz_categories.name AS category_name, mpz_categories.code AS category_code, mpz_categories.entity_group, regions.name AS region_name')
+        $hasChanTbl = $db->tableExists('channels');
+        $chanSel    = $hasChanTbl ? ', channels.name AS channel_name' : '';
+        $unitModel->select("mpz_units.*, mpz_categories.name AS category_name, mpz_categories.code AS category_code, mpz_categories.entity_group, regions.name AS region_name{$chanSel}")
             ->select("(SELECT COUNT(*) FROM {$uraTable} ura INNER JOIN {$usersTable} u ON u.id = ura.user_id WHERE ura.scope_type = 'UNIT' AND ura.scope_unit_id = {$unitsTable}.id AND ura.revoked_at IS NULL AND ura.valid_from <= {$todaySql} AND (ura.valid_to IS NULL OR ura.valid_to >= {$todaySql}) AND u.status = 'ACTIVE' AND u.deleted_at IS NULL) AS active_pic_count", false)
             ->select("(SELECT u.username FROM {$uraTable} ura INNER JOIN {$usersTable} u ON u.id = ura.user_id WHERE ura.scope_type = 'UNIT' AND ura.scope_unit_id = {$unitsTable}.id AND ura.revoked_at IS NULL AND ura.valid_from <= {$todaySql} AND (ura.valid_to IS NULL OR ura.valid_to >= {$todaySql}) AND u.status = 'ACTIVE' AND u.deleted_at IS NULL ORDER BY ura.id ASC LIMIT 1) AS primary_pic_username", false)
             ->select("(SELECT COUNT(*) FROM {$bankTable} b WHERE b.unit_id = {$unitsTable}.id AND b.is_active = 1 AND b.verification_status = 'VERIFIED') AS verified_bank_count", false)
@@ -1147,6 +1201,9 @@ class MpzUnitController extends BaseController
             ->select("(SELECT b.account_number_last4 FROM {$bankTable} b WHERE b.unit_id = {$unitsTable}.id AND b.is_active = 1 ORDER BY b.is_primary DESC, b.id DESC LIMIT 1) AS primary_bank_last4", false)
             ->join('mpz_categories', 'mpz_categories.id = mpz_units.category_id')
             ->join('regions', 'regions.id = mpz_units.region_id', 'left');
+        if ($hasChanTbl) {
+            $unitModel->join('channels', 'channels.id = mpz_units.channel_id', 'left');
+        }
 
         $this->applyListFilterConditions($unitModel, $filters, true, true);
 
@@ -1182,16 +1239,110 @@ class MpzUnitController extends BaseController
     }
 
     /**
+     * @return list<array<string, mixed>>
+     */
+    private function loadUnpartneredSchools(): array
+    {
+        $db = Database::connect();
+        if (! $db->tableExists('internal_schools')) {
+            return [];
+        }
+
+        return $db->table('internal_schools')
+            ->select('id, name, level, npsn, region_id, province, city, address, phone_primary, email, email_type')
+            ->where('mpz_unit_id', null)
+            ->orderBy('name', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /**
+     * Resolve channel_id authoritatively from Master Data Kanal, with legacy fallback
+     * to affiliation_type/internal_type when channel_id is not posted.
+     *
      * @param array<string, mixed>|null $existingUnit
      * @param array<string, mixed>|null $category
      *
-     * @return array{ok: bool, error: ?string, affiliation_type: string, internal_type: ?string}
+     * @return array{ok: bool, error: ?string, channel_id: ?int, affiliation_type: string, internal_type: ?string}
      */
-    private function resolveAffiliationInput(?array $existingUnit, ?array $category = null): array
+    private function resolveChannelAndAffiliation(?array $existingUnit, ?array $category = null): array
     {
-        $post = $this->request->getPost();
+        $post      = is_array($this->request->getPost()) ? $this->request->getPost() : [];
+        $channelId = isset($post['channel_id']) ? (int) $post['channel_id'] : 0;
+        $db        = Database::connect();
 
-        return mpz_resolve_affiliation_input(is_array($post) ? $post : [], $existingUnit, $category);
+        if ($channelId > 0 && $db->tableExists('channels')) {
+            $row = $db->table('channels')->where('id', $channelId)->get(1)->getRowArray();
+            $keepInactiveExisting = $existingUnit !== null && (int) ($existingUnit['channel_id'] ?? 0) === $channelId;
+            if ($row === null || (! $keepInactiveExisting && (int) ($row['is_active'] ?? 0) !== 1)) {
+                return [
+                    'ok'               => false,
+                    'error'            => 'Kanal kemitraan yang dipilih tidak valid atau sudah nonaktif.',
+                    'channel_id'       => null,
+                    'affiliation_type' => '',
+                    'internal_type'    => null,
+                ];
+            }
+
+            $parentType = strtoupper(trim((string) ($row['parent_type'] ?? 'INTERNAL')));
+            $subType    = strtoupper(trim((string) ($row['sub_type'] ?? '')));
+
+            return [
+                'ok'               => true,
+                'error'            => null,
+                'channel_id'       => (int) $row['id'],
+                'affiliation_type' => $parentType === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL',
+                'internal_type'    => $parentType === 'EXTERNAL' ? null : ($subType !== '' ? $subType : null),
+            ];
+        }
+
+        // Fallback when channel_id is omitted (legacy integrations/tests).
+        $legacy = mpz_resolve_affiliation_input($post, $existingUnit, $category);
+        if (! $legacy['ok']) {
+            return [
+                'ok'               => false,
+                'error'            => $legacy['error'],
+                'channel_id'       => null,
+                'affiliation_type' => '',
+                'internal_type'    => null,
+            ];
+        }
+
+        $fallbackChannelId = $this->resolveChannelId(
+            (int) ($existingUnit['channel_id'] ?? 0),
+            $legacy['affiliation_type'],
+            $legacy['internal_type']
+        );
+
+        return [
+            'ok'               => true,
+            'error'            => null,
+            'channel_id'       => $fallbackChannelId,
+            'affiliation_type' => $legacy['affiliation_type'],
+            'internal_type'    => $legacy['internal_type'],
+        ];
+    }
+
+    private function resolveChannelId(int $requestedId, string $affiliationType, ?string $internalType): ?int
+    {
+        $db = Database::connect();
+        if (! $db->tableExists('channels')) {
+            return null;
+        }
+        if ($requestedId > 0) {
+            $row = $db->table('channels')->where('id', $requestedId)->get()->getRowArray();
+            if ($row !== null) {
+                return (int) $row['id'];
+            }
+        }
+        $code = match (true) {
+            strtoupper($affiliationType) === 'EXTERNAL' => 'EXTERNAL',
+            strtoupper((string) $internalType) === 'CABANG' => 'INTERNAL_CABANG',
+            default => 'INTERNAL_MITRA',
+        };
+        $row = $db->table('channels')->where('code', $code)->get()->getRowArray();
+
+        return $row !== null ? (int) $row['id'] : null;
     }
 
     /**

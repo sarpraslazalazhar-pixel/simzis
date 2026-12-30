@@ -24,7 +24,14 @@ $proofDlUrl     = site_url($path . '/bukti');
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-midnight sm:text-[1.75rem]"><?= esc($pageTitle) ?></h1>
             <p class="mt-0.5 text-sm text-slate-600">
-                <?= esc($row['unit_name']) ?> · Tanggal Setor <?= esc(mpz_format_date($row['deposit_date'])) ?>
+                <?= esc($row['unit_name']) ?>
+                <?php if (! empty($row['region_name'])): ?>
+                    · Regional <?= esc($row['region_name']) ?>
+                <?php endif; ?>
+                <?php if (! empty($row['campaign_name'])): ?>
+                    · Campaign <strong><?= esc($row['campaign_name']) ?></strong>
+                <?php endif; ?>
+                · Tanggal Setor <?= esc(mpz_format_date($row['deposit_date'])) ?>
             </p>
         </div>
         <div class="flex flex-wrap gap-2">
@@ -43,7 +50,7 @@ $proofDlUrl     = site_url($path . '/bukti');
     <section class="rounded-2xl border border-cool-gray bg-white p-4 shadow-card sm:p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-bold text-midnight">
-                <?= esc(Policy::SERVICES[$row['service_code']]) ?><?= $row['channel'] !== 'REGULAR' ? ' melalui ' . esc($row['channel']) : '' ?>
+                <?= esc(Policy::serviceLabel((string) $row['service_code'])) ?><?= $row['channel'] !== 'REGULAR' ? ' melalui ' . esc($row['channel']) : '' ?>
             </h2>
             <div class="flex flex-wrap items-center gap-2">
                 <?= mpz_deposit_status($row['status']) ?>
@@ -68,7 +75,12 @@ $proofDlUrl     = site_url($path . '/bukti');
                     <?php foreach ($displayLines as $line): ?>
                         <tr>
                             <td class="px-4 py-3">
-                                <div class="font-semibold text-midnight"><?= esc($line['item_name']) ?></div>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="font-semibold text-midnight"><?= esc($line['item_name']) ?></span>
+                                    <?php if (! empty($line['campaign_name'])): ?>
+                                        <span class="rounded-full bg-soft-blue px-2 py-0.5 text-[0.68rem] font-semibold text-royal-blue"><?= esc($line['campaign_name']) ?></span>
+                                    <?php endif; ?>
+                                </div>
                                 <?php if (! empty($line['description'])): ?>
                                     <div class="text-xs text-slate-600"><?= esc($line['description']) ?></div>
                                 <?php endif; ?>

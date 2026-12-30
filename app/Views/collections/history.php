@@ -63,8 +63,8 @@ $openCreateModal = ! empty($openCreateModal);
                     <label for="dep_f_svc" class="mb-1 block text-xs font-semibold text-slate-700">Layanan</label>
                     <select id="dep_f_svc" name="service" class="<?= $selectTw ?>">
                         <option value="">Semua</option>
-                        <?php foreach (Policy::SERVICES as $key => $name): ?>
-                            <option value="<?= $key ?>" <?= $filters['service'] === $key ? 'selected' : '' ?>><?= esc($name) ?></option>
+                        <?php foreach (($allServices ?? Policy::serviceLabels(false)) as $key => $name): ?>
+                            <option value="<?= esc($key) ?>" <?= $filters['service'] === $key ? 'selected' : '' ?>><?= esc($name) ?></option>
                         <?php endforeach; ?>
                     </select>
                 </div>
@@ -94,6 +94,24 @@ $openCreateModal = ! empty($openCreateModal);
                         <option value="">Semua</option>
                         <option value="INTERNAL" <?= $filters['affiliation'] === 'INTERNAL' ? 'selected' : '' ?>>Internal</option>
                         <option value="EXTERNAL" <?= $filters['affiliation'] === 'EXTERNAL' ? 'selected' : '' ?>>Eksternal</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="dep_f_reg" class="mb-1 block text-xs font-semibold text-slate-700">Regional</label>
+                    <select id="dep_f_reg" name="region_id" class="<?= $selectTw ?>">
+                        <option value="">Semua Regional</option>
+                        <?php foreach (($regionsList ?? []) as $rg): ?>
+                            <option value="<?= (int) $rg['id'] ?>" <?= (int) ($filters['region_id'] ?? 0) === (int) $rg['id'] ? 'selected' : '' ?>><?= esc($rg['name']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div>
+                    <label for="dep_f_cmp" class="mb-1 block text-xs font-semibold text-slate-700">Campaign</label>
+                    <select id="dep_f_cmp" name="campaign_id" class="<?= $selectTw ?>">
+                        <option value="">Semua Campaign</option>
+                        <?php foreach (($campaignsList ?? []) as $cp): ?>
+                            <option value="<?= (int) $cp['id'] ?>" <?= (int) ($filters['campaign_id'] ?? 0) === (int) $cp['id'] ? 'selected' : '' ?>><?= esc($cp['name']) ?></option>
+                        <?php endforeach; ?>
                     </select>
                 </div>
                 <div class="flex gap-2">
@@ -174,8 +192,14 @@ $openCreateModal = ! empty($openCreateModal);
                                 </td>
                                 <td class="px-4 py-3.5">
                                     <div class="font-semibold text-midnight"><?= esc($r['name']) ?></div>
-                                    <div class="text-xs text-slate-600">
-                                        <?= esc(Policy::SERVICES[$r['service_code']] . ($r['channel'] === 'REGULAR' ? '' : ' · ' . $r['channel'])) ?>
+                                    <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                                        <span><?= esc(Policy::serviceLabel((string) $r['service_code']) . ($r['channel'] === 'REGULAR' ? '' : ' · ' . $r['channel'])) ?></span>
+                                        <?php if (! empty($r['region_name'])): ?>
+                                            <span class="rounded-full bg-slate-100 px-2 py-0.5 text-[0.68rem] font-medium text-slate-700"><?= esc($r['region_name']) ?></span>
+                                        <?php endif; ?>
+                                        <?php foreach (($r['campaign_names'] ?? (! empty($r['campaign_name']) ? [$r['campaign_name']] : [])) as $cName): ?>
+                                            <span class="rounded-full bg-soft-blue px-2 py-0.5 text-[0.68rem] font-semibold text-royal-blue"><?= esc($cName) ?></span>
+                                        <?php endforeach; ?>
                                     </div>
                                 </td>
                                 <td class="whitespace-nowrap px-4 py-3.5 text-right font-mono text-sm font-semibold tabular-nums text-midnight">

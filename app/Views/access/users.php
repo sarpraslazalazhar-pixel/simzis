@@ -19,10 +19,15 @@ if (isset($oldAdd['unit_ids']) && is_array($oldAdd['unit_ids'])) {
 }
 
 $unitIdsByUser       = is_array($unitIdsByUser ?? null) ? $unitIdsByUser : [];
+$directUnitByKoord   = is_array($directUnitByKoord ?? null) ? $directUnitByKoord : [];
+$regionIdsByUser     = is_array($regionIdsByUser ?? null) ? $regionIdsByUser : [];
+$regionNameMap       = is_array($regionNameMap ?? null) ? $regionNameMap : [];
+$regions             = is_array($regions ?? null) ? $regions : [];
 $unitAccountCount    = is_array($unitAccountCount ?? null) ? $unitAccountCount : [];
 $provinceUnitMap     = is_array($provinceUnitMap ?? null) ? $provinceUnitMap : [];
 $menuModules         = is_array($menuModules ?? null) ? $menuModules : [];
 $roleDefaultModes    = is_array($roleDefaultModes ?? null) ? $roleDefaultModes : [];
+$roleScopeModes      = is_array($roleScopeModes ?? null) ? $roleScopeModes : [];
 $primaryRoleByUser   = is_array($primaryRoleByUser ?? null) ? $primaryRoleByUser : [];
 $menuModesByUser     = is_array($menuModesByUser ?? null) ? $menuModesByUser : [];
 $accessSummaryByUser = is_array($accessSummaryByUser ?? null) ? $accessSummaryByUser : [];
@@ -60,6 +65,7 @@ $unitMetaMap = [];
 foreach ($units as $un) {
     $uidKey    = (int) $un['id'];
     $metaParts = array_values(array_filter([
+        trim((string) ($un['region_name'] ?? '')),
         trim((string) ($un['category_code'] ?? '')),
         trim((string) ($un['city'] ?? $un['province'] ?? '')),
     ]));
@@ -217,70 +223,92 @@ $renderMenuAccessTable = static function (string $prefix, array $modules, array 
     <?php
 };
 
-$renderKoordUnitsPicker = static function (string $prefix, array $units, array $unitMetaMap, array $provinceUnitMap, array $selectedIds = []): void {
-    $wrapId     = $prefix . '_koord_units_wrap';
-    $selectId   = $prefix . '_koord_units';
-    $provSelId  = $prefix . '_koord_prov_quick';
+$renderKoordUnitsPicker = static function (string $prefix, array $regions, array $units, array $unitMetaMap, array $provinceUnitMap, array $selectedRegionIds = [], array $selectedIds = []): void {
+    $wrapId      = $prefix . '_koord_units_wrap';
+    $regionSelId = $prefix . '_koord_regions';
+    $selectId    = $prefix . '_koord_units';
+    $provSelId   = $prefix . '_koord_prov_quick';
     ?>
-    <div id="<?= esc($wrapId) ?>" data-koord-units-wrap="1" class="hidden space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:col-span-2">
-        <div class="flex flex-wrap items-start justify-between gap-2">
-            <div>
-                <label for="<?= esc($selectId) ?>" class="block text-sm font-semibold text-emerald-950">Unit MPZ Binaan *</label>
-                <p class="text-xs text-emerald-900/80">Pilih minimal 1 unit MPZ yang dapat dipantau (read-only) oleh koordinator ini.</p>
-            </div>
+    <div id="<?= esc($wrapId) ?>" data-koord-units-wrap="1" class="hidden space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:col-span-2">
+        <div>
+            <label for="<?= esc($regionSelId) ?>" class="block text-sm font-semibold text-emerald-950">Regional Binaan *</label>
+            <p class="text-xs text-emerald-900/80">Pilih Regional yang dipimpin. Seluruh MPZ yang diset ke Regional tersebut otomatis masuk cakupan (read-only) koordinator ini.</p>
         </div>
-
-        <?php if ($provinceUnitMap !== []): ?>
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <div class="min-w-0 flex-1">
-                    <select id="<?= esc($provSelId) ?>" class="tw-select w-full" data-tom-select="1" data-placeholder="Cari atau pilih provinsi...">
-                        <option value="">Pilih semua MPZ di Provinsi...</option>
-                        <?php foreach ($provinceUnitMap as $provName => $provUnitIds): ?>
-                            <option value="<?= esc($provName) ?>"><?= esc($provName) ?> (<?= count($provUnitIds) ?> unit)</option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <button
-                    type="button"
-                    data-province-quick-add="1"
-                    data-source-select="<?= esc($provSelId) ?>"
-                    data-target-select="<?= esc($selectId) ?>"
-                    class="inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[10px] border border-emerald-400 bg-white px-3.5 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-700"
-                >
-                    <span class="ms-icon ms-icon-sm" aria-hidden="true">playlist_add</span>
-                    <span>Tambahkan</span>
-                </button>
-            </div>
-        <?php endif; ?>
 
         <div>
             <select
-                id="<?= esc($selectId) ?>"
-                name="scope_unit_ids[]"
+                id="<?= esc($regionSelId) ?>"
+                name="scope_region_ids[]"
                 multiple
                 class="tw-select w-full"
                 data-tom-select="1"
                 data-tom-multi="1"
-                data-mpz-unit-picker="1"
-                data-koord-unit-select="1"
-                data-placeholder="Ketik nama, kota, provinsi, atau kategori MPZ..."
+                data-koord-region-select="1"
+                data-placeholder="Pilih satu atau lebih Regional..."
             >
-                <?php foreach ($units as $un): ?>
-                    <?php
-                    $uidKey = (int) $un['id'];
-                    $meta   = $unitMetaMap[$uidKey];
-                    ?>
-                    <option
-                        value="<?= $uidKey ?>"
-                        data-meta="<?= esc($meta['meta']) ?>"
-                        data-keywords="<?= esc($meta['keywords']) ?>"
-                        data-account-count="<?= (int) $meta['account_count'] ?>"
-                        <?= in_array($uidKey, $selectedIds, true) ? 'selected' : '' ?>
-                    ><?= esc($un['name']) ?></option>
+                <?php foreach ($regions as $rg): ?>
+                    <?php $rgId = (int) $rg['id']; ?>
+                    <option value="<?= $rgId ?>" <?= in_array($rgId, $selectedRegionIds, true) ? 'selected' : '' ?>>
+                        <?= esc($rg['name']) ?> (<?= (int) ($rg['unit_count'] ?? 0) ?> MPZ)
+                    </option>
                 <?php endforeach; ?>
             </select>
-            <p data-unit-error="1" class="mt-1 hidden text-xs font-medium text-err-ink" role="alert"></p>
         </div>
+
+        <details class="rounded-lg border border-emerald-200/90 bg-white/80 px-3 py-2">
+            <summary class="cursor-pointer text-xs font-semibold text-emerald-900">Tambahan opsional: pilih unit MPZ tertentu secara manual</summary>
+            <div class="mt-2.5 space-y-2">
+                <?php if ($provinceUnitMap !== []): ?>
+                    <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <div class="min-w-0 flex-1">
+                            <select id="<?= esc($provSelId) ?>" class="tw-select w-full" data-tom-select="1" data-placeholder="Cari atau pilih provinsi...">
+                                <option value="">Pilih semua MPZ di Provinsi...</option>
+                                <?php foreach ($provinceUnitMap as $provName => $provUnitIds): ?>
+                                    <option value="<?= esc($provName) ?>"><?= esc($provName) ?> (<?= count($provUnitIds) ?> unit)</option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <button
+                            type="button"
+                            data-province-quick-add="1"
+                            data-source-select="<?= esc($provSelId) ?>"
+                            data-target-select="<?= esc($selectId) ?>"
+                            class="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[10px] border border-emerald-400 bg-white px-3 text-xs font-semibold text-emerald-900 transition-colors hover:bg-emerald-100"
+                        >
+                            <span class="ms-icon ms-icon-sm" aria-hidden="true">playlist_add</span>
+                            <span>Tambahkan</span>
+                        </button>
+                    </div>
+                <?php endif; ?>
+
+                <select
+                    id="<?= esc($selectId) ?>"
+                    name="scope_unit_ids[]"
+                    multiple
+                    class="tw-select w-full"
+                    data-tom-select="1"
+                    data-tom-multi="1"
+                    data-mpz-unit-picker="1"
+                    data-koord-unit-select="1"
+                    data-placeholder="Opsional: ketik nama MPZ..."
+                >
+                    <?php foreach ($units as $un): ?>
+                        <?php
+                        $uidKey = (int) $un['id'];
+                        $meta   = $unitMetaMap[$uidKey];
+                        ?>
+                        <option
+                            value="<?= $uidKey ?>"
+                            data-meta="<?= esc($meta['meta']) ?>"
+                            data-keywords="<?= esc($meta['keywords']) ?>"
+                            data-account-count="<?= (int) $meta['account_count'] ?>"
+                            <?= in_array($uidKey, $selectedIds, true) ? 'selected' : '' ?>
+                        ><?= esc($un['name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <p data-unit-error="1" class="mt-1 hidden text-xs font-medium text-err-ink" role="alert"></p>
+            </div>
+        </details>
     </div>
     <?php
 };
@@ -534,7 +562,11 @@ $statusLabel = [
                                 $rCode        = (string) ($primaryRoleByUser[$uid] ?? ($primary['role_code'] ?? ''));
                                 $rId          = (int) ($primary['role_id'] ?? 0);
                                 $rName        = (string) ($primary['role_name'] ?? 'Belum Ada Role');
-                                $userUnitIds  = $unitIdsByUser[$uid] ?? [];
+                                $userUnitIds     = $unitIdsByUser[$uid] ?? [];
+                                $userDirectUnits = $directUnitByKoord[$uid] ?? [];
+                                $userRegionIds   = $regionIdsByUser[$uid] ?? [];
+                                $userRegNames    = array_values(array_filter(array_map(static fn (int $rid): string => $regionNameMap[$rid] ?? '', $userRegionIds)));
+                                $rScope          = (string) ($roleScopeModes[$rCode] ?? 'GLOBAL');
                                 $userModes    = $menuModesByUser[$uid] ?? [];
                                 $accessChips  = $accessSummaryByUser[$uid] ?? [];
                                 $st           = $statusLabel[$u['status']] ?? [$u['status'], 'bg-slate-100 text-slate-700'];
@@ -580,7 +612,13 @@ $statusLabel = [
                                             <div class="space-y-1.5">
                                                 <div class="flex flex-wrap items-center gap-1.5">
                                                     <span class="inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold <?= esc($roleBadgeClass($rCode)) ?>"><?= esc($rName) ?></span>
-                                                    <?php if ($rCode === 'koordinator_regional'): ?>
+                                                    <?php if ($rScope === 'REGIONAL'): ?>
+                                                        <?php if ($userRegNames !== []): ?>
+                                                            <span class="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[0.7rem] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                                                                <span class="ms-icon ms-icon-sm" style="font-size:14px" aria-hidden="true">public</span>
+                                                                <span><?= esc(implode(', ', $userRegNames)) ?></span>
+                                                            </span>
+                                                        <?php endif; ?>
                                                         <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.7rem] font-semibold <?= count($userUnitIds) > 0 ? 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200' : 'bg-warn-bg text-warn-ink' ?>">
                                                             <span class="ms-icon ms-icon-sm" style="font-size:14px" aria-hidden="true">storefront</span>
                                                             <span><?= count($userUnitIds) ?> MPZ binaan</span>
@@ -637,7 +675,8 @@ $statusLabel = [
                                                 data-role-code="<?= esc($rCode) ?>"
                                                 data-is-self="<?= $isSelf ? '1' : '0' ?>"
                                                 data-menu-modes="<?= esc(json_encode($userModes)) ?>"
-                                                data-unit-ids="<?= esc(json_encode($userUnitIds)) ?>"
+                                                data-unit-ids="<?= esc(json_encode($activeTab === 'mpz' ? $userUnitIds : $userDirectUnits)) ?>"
+                                                data-region-ids="<?= esc(json_encode($userRegionIds)) ?>"
                                             >
                                                 <span class="ms-icon ms-icon-sm" aria-hidden="true">edit</span>
                                             </button>
@@ -718,7 +757,10 @@ $statusLabel = [
                         $rCode       = (string) ($primaryRoleByUser[$uid] ?? ($primary['role_code'] ?? ''));
                         $rId         = (int) ($primary['role_id'] ?? 0);
                         $rName       = (string) ($primary['role_name'] ?? 'Belum Ada Role');
-                        $userUnitIds = $unitIdsByUser[$uid] ?? [];
+                        $userUnitIds     = $unitIdsByUser[$uid] ?? [];
+                        $userDirectUnits = $directUnitByKoord[$uid] ?? [];
+                        $userRegionIds   = $regionIdsByUser[$uid] ?? [];
+                        $rScope          = (string) ($roleScopeModes[$rCode] ?? 'GLOBAL');
                         $userModes   = $menuModesByUser[$uid] ?? [];
                         $accessChips = $accessSummaryByUser[$uid] ?? [];
                         $st          = $statusLabel[$u['status']] ?? [$u['status'], 'bg-slate-100 text-slate-700'];
@@ -801,7 +843,8 @@ $statusLabel = [
                                     data-role-code="<?= esc($rCode) ?>"
                                     data-is-self="<?= $isSelf ? '1' : '0' ?>"
                                     data-menu-modes="<?= esc(json_encode($userModes)) ?>"
-                                    data-unit-ids="<?= esc(json_encode($userUnitIds)) ?>"
+                                    data-unit-ids="<?= esc(json_encode($activeTab === 'mpz' ? $userUnitIds : $userDirectUnits)) ?>"
+                                    data-region-ids="<?= esc(json_encode($userRegionIds)) ?>"
                                 >
                                     <span class="ms-icon ms-icon-sm" aria-hidden="true">edit</span>
                                     <span><?= $activeTab === 'mpz' ? 'Edit Akun & Unit' : 'Edit Akun, Role & Akses' ?></span>
@@ -946,6 +989,7 @@ $statusLabel = [
                                 <option
                                     value="<?= (int) $r['id'] ?>"
                                     data-role-code="<?= esc((string) $r['code']) ?>"
+                                    data-role-scope="<?= esc((string) ($roleScopeModes[$r['code']] ?? 'GLOBAL')) ?>"
                                     <?= $defaultAddRoleId === (int) $r['id'] ? 'selected' : '' ?>
                                 ><?= esc($r['name']) ?></option>
                             <?php endforeach; ?>
@@ -987,7 +1031,7 @@ $statusLabel = [
                 </div>
 
                 <?php if ($addGroup === 'admin'): ?>
-                    <?php $renderKoordUnitsPicker('add', $units, $unitMetaMap, $provinceUnitMap, $selectedUnitIds); ?>
+                    <?php $renderKoordUnitsPicker('add', $regions, $units, $unitMetaMap, $provinceUnitMap, [], $selectedUnitIds); ?>
                 <?php endif; ?>
             </div>
 
@@ -1101,6 +1145,7 @@ $statusLabel = [
                                 <option
                                     value="<?= (int) $r['id'] ?>"
                                     data-role-code="<?= esc((string) $r['code']) ?>"
+                                    data-role-scope="<?= esc((string) ($roleScopeModes[$r['code']] ?? 'GLOBAL')) ?>"
                                 ><?= esc($r['name']) ?></option>
                             <?php endforeach; ?>
                         </select>
@@ -1124,7 +1169,7 @@ $statusLabel = [
                 </div>
 
                 <?php if ($activeTab === 'admin'): ?>
-                    <?php $renderKoordUnitsPicker('edit', $units, $unitMetaMap, $provinceUnitMap, []); ?>
+                    <?php $renderKoordUnitsPicker('edit', $regions, $units, $unitMetaMap, $provinceUnitMap, [], []); ?>
                 <?php endif; ?>
             </div>
 

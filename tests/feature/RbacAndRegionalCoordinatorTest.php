@@ -74,7 +74,7 @@ final class RbacAndRegionalCoordinatorTest extends CIUnitTestCase
         $this->assertSame($expected, $codes);
 
         $superSess = $this->sessionFor('superadmin');
-        foreach (['beranda', 'mpz', 'maps', 'penghimpunan/input', 'penghimpunan/riwayat', 'penghimpunan/verifikasi', 'program/layanan', 'program/perjanjian', 'program/katalog-qurban', 'akses/onboarding', 'akses/pengguna', 'akses/pengguna?tab=admin', 'audit'] as $path) {
+        foreach (['beranda', 'mpz', 'maps', 'penghimpunan/input', 'penghimpunan/riwayat', 'penghimpunan/verifikasi', 'master/regional', 'master/kanal', 'master/kategori', 'master/akad', 'master/akad?tab=qurban', 'master/campaign', 'akses/onboarding', 'akses/pengguna', 'akses/pengguna?tab=admin', 'audit'] as $path) {
             $this->withSession($superSess)->get($path)->assertStatus(200);
         }
 

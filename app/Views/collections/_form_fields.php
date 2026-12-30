@@ -1,14 +1,27 @@
 <?php
 use App\Libraries\CollectionPolicy as Policy;
+use App\Libraries\HijriCalendar;
 
-$row          = $row ?? null;
-$formOrigin   = $formOrigin ?? 'standalone';
-$initialRows  = $initialRows ?? [];
+$row                = $row ?? null;
+$formOrigin         = $formOrigin ?? 'standalone';
+$initialRows        = $initialRows ?? [];
+$canOverrideService = ! empty($canOverrideService);
+$hijriCfg           = is_array($hijriConfig ?? null) && $hijriConfig !== [] ? $hijriConfig : HijriCalendar::clientConfig();
+$defaultDate        = (string) old('deposit_date', $row['deposit_date'] ?? date('Y-m-d'));
+$dateHijri          = HijriCalendar::seasonForDate($defaultDate);
+$overrideChecked    = $canOverrideService && (string) old('manual_service_override', '') === '1';
+
 $unitSelected = (int) old('unit_id', $row['unit_id'] ?? (count($units) === 1 ? $units[0]['id'] : 0));
-$svcSelected  = (string) old('service', $row['service_code'] ?? (array_key_first($services) ?? 'ZISWAF'));
+$defaultSvc   = isset($services[$dateHijri['default_service']]) ? $dateHijri['default_service'] : (string) (array_key_first($services) ?? 'ZISWAF');
+$svcSelected  = (string) old('service', $row['service_code'] ?? $defaultSvc);
 if (! isset($services[$svcSelected])) {
-    $svcSelected = (string) (array_key_first($services) ?? 'ZISWAF');
+    $svcSelected = $defaultSvc;
 }
+$hijriToneCls = match ($dateHijri['season']) {
+    'RAMADAN' => 'border-emerald-200 bg-emerald-50 text-emerald-900',
+    'QURBAN'  => 'border-amber-200 bg-amber-50 text-amber-900',
+    default   => 'border-blue-200 bg-blue-50 text-blue-900',
+};
 $channelSelected = (string) old('channel', $row['channel'] ?? 'LAZ');
 if (! in_array($channelSelected, ['LAZ', 'MPZ'], true)) {
     $channelSelected = 'LAZ';
@@ -17,12 +30,30 @@ $actionPath = $row ? 'penghimpunan/' . (int) $row['id'] . '/edit' : 'penghimpuna
 $oldItems   = old('items');
 $seedRows   = is_array($oldItems) && $oldItems !== [] ? array_values($oldItems) : $initialRows;
 
+$campaignsListJs = [];
+foreach (($campaigns ?? []) as $cp) {
+    $campaignsListJs[] = [
+        'id'             => (int) $cp['id'],
+        'name'           => (string) $cp['name'],
+        'service_code'   => strtoupper(trim((string) ($cp['service_code'] ?? ''))),
+        'akad_item_code' => strtoupper(trim((string) ($cp['akad_item_code'] ?? ''))),
+        'akad_group'     => strtoupper(trim((string) ($cp['akad_group'] ?? ''))),
+        'status'         => strtoupper(trim((string) ($cp['status'] ?? 'ACTIVE'))),
+    ];
+}
+
+$serviceItemsJs        = [];
+$serviceItemsGroupedJs = [];
+foreach (array_keys($services) as $svcCodeKey) {
+    $normCode                         = strtoupper((string) $svcCodeKey);
+    $serviceItemsJs[$normCode]        = $normCode === 'QURBAN' ? Policy::ANIMALS : Policy::items($normCode);
+    $serviceItemsGroupedJs[$normCode] = Policy::itemsGrouped($normCode);
+}
+
 $cfg = [
-    'serviceItems' => [
-        'ZISWAF'  => Policy::items('ZISWAF'),
-        'RAMADAN' => Policy::items('RAMADAN'),
-        'QURBAN'  => Policy::ANIMALS,
-    ],
+    'serviceItems'        => $serviceItemsJs,
+    'serviceItemsGrouped' => $serviceItemsGroupedJs,
+    'campaigns'           => $campaignsListJs,
     'catalog' => array_map(static fn (array $c): array => [
         'id'         => (int) $c['id'],
         'animal'     => (string) $c['animal'],
@@ -31,7 +62,10 @@ $cfg = [
         'unit_label' => (string) $c['unit_label'],
         'price_rp'   => (int) $c['price_rp'],
     ], $catalog),
-    'initialRows' => $seedRows,
+    'initialRows'        => $seedRows,
+    'hijri'              => $hijriCfg,
+    'canOverrideService' => $canOverrideService,
+    'isEdit'             => $row !== null,
 ];
 
 $inputTw  = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-white px-3.5 py-2 text-sm text-midnight placeholder:text-slate-500 hover:border-slate-400 focus:border-royal-blue focus:outline-none focus:ring-3 focus:ring-royal-blue/15 transition-colors';
@@ -86,18 +120,36 @@ $selectTw = 'h-11 w-full rounded-[10px] border border-slate-300 bg-white pl-3 pr
                         id="dep_date"
                         name="deposit_date"
                         class="<?= $inputTw ?>"
-                        value="<?= esc((string) old('deposit_date', $row['deposit_date'] ?? date('Y-m-d'))) ?>"
+                        value="<?= esc($defaultDate) ?>"
                         required
                     >
+                    <p id="dep-hijri-info" class="mt-1.5 inline-flex flex-wrap items-center gap-1 rounded-lg border px-2.5 py-1 text-[0.7rem] font-semibold <?= esc($hijriToneCls) ?>">
+                        <span class="ms-icon ms-icon-sm" aria-hidden="true">calendar_month</span>
+                        <span data-hijri-text="1"><?= esc($dateHijri['hijri_label'] . ' · ' . Policy::serviceLabel((string) $dateHijri['default_service'])) ?></span>
+                    </p>
                 </div>
 
                 <div>
                     <label for="dep_service" class="mb-1 block text-xs font-semibold text-slate-700">Pilih Layanan *</label>
                     <select id="dep_service" name="service" class="<?= $selectTw ?>" required>
                         <?php foreach ($services as $key => $name): ?>
-                            <option value="<?= esc($key) ?>" <?= $svcSelected === $key ? 'selected' : '' ?>><?= esc($name) ?></option>
+                            <?php
+                            $isSeasonal    = in_array(strtoupper((string) $key), ['RAMADAN', 'QURBAN'], true);
+                            $allowedOption = ! $isSeasonal || in_array($key, $dateHijri['allowed_services'], true);
+                            $keepForEdit   = $row !== null && (string) ($row['service_code'] ?? '') === $key;
+                            $disableOpt    = ! $allowedOption && ! $overrideChecked && ! $keepForEdit;
+                            ?>
+                            <option value="<?= esc($key) ?>" <?= $svcSelected === $key ? 'selected' : '' ?> <?= $disableOpt ? 'disabled' : '' ?>><?= esc($name) ?></option>
                         <?php endforeach; ?>
                     </select>
+                    <?php if ($canOverrideService): ?>
+                        <label class="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-[0.72rem] font-medium text-slate-700">
+                            <input type="checkbox" id="dep_manual_override" name="manual_service_override" value="1" class="h-3.5 w-3.5 accent-royal-blue" <?= $overrideChecked ? 'checked' : '' ?>>
+                            <span>Override layanan manual (khusus Admin)</span>
+                        </label>
+                    <?php else: ?>
+                        <p id="dep-service-hint" class="mt-1.5 text-[0.7rem] text-slate-500">Layanan inti mengikuti bulan Hijriah; layanan tambahan aktif sepanjang tahun.</p>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -122,7 +174,7 @@ $selectTw = 'h-11 w-full rounded-[10px] border border-slate-300 bg-white pl-3 pr
                 <div class="min-w-0">
                     <h3 class="text-base font-bold text-midnight">Rincian Akad / Item Setoran</h3>
                     <p class="mt-0.5 text-xs text-slate-600" id="dep-rows-subtitle">
-                        Tambahkan item setoran dengan jenis akad, uraian keterangan (opsional), dan jumlah nominal penuh ke LAZ.
+                        Tambahkan item setoran dengan pilihan campaign (opsional), jenis akad, dan jumlah nominal penuh ke LAZ.
                     </p>
                 </div>
                 <button

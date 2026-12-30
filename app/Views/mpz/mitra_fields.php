@@ -1,39 +1,85 @@
 <?php
-$primaryIds       = $categoryMeta['primary_ids'] ?? ['YAYASAN' => 0, 'SEKOLAH' => 0, 'KOMUNITAS' => 0, 'MASJID' => 0];
-$schoolCategories = $categoryMeta['school_categories'] ?? [];
-$byId             = $categoryMeta['by_id'] ?? [];
-$catIdInt         = (int) ($selectedCat ?? 0);
-$activeInfo       = $catIdInt > 0 && isset($byId[$catIdInt]) ? $byId[$catIdInt] : null;
-$activeGroup      = $activeInfo['primary_group'] ?? '';
+$catIdInt              = (int) ($selectedCat ?? 0);
+$byId                  = $categoryMeta['by_id'] ?? [];
+$activeInfo            = $catIdInt > 0 && isset($byId[$catIdInt]) ? $byId[$catIdInt] : null;
+$activeGroup           = $activeInfo['primary_group'] ?? '';
 $activeNameLabel       = $activeInfo['name_label'] ?? 'Nama Mitra';
 $activeNamePlaceholder = $activeInfo['name_placeholder'] ?? 'Pilih kategori terlebih dahulu';
+$activeEntityGroup     = strtoupper((string) ($activeInfo['entity_group'] ?? ''));
+$isSchoolCategory      = $activeEntityGroup === 'PENDIDIKAN_AL_AZHAR';
 $forcesExternal        = in_array($activeGroup, ['YAYASAN', 'KOMUNITAS'], true);
-$affVal                = strtoupper((string) ($affiliationType ?? 'INTERNAL'));
+
+$showAffiliation    = ! isset($showAffiliation) || ! empty($showAffiliation);
+$requireContact     = ! empty($requireContact);
+$isEditMode         = ! empty($isEdit);
+$wilayahBaseUrl     = (string) ($wilayahBaseUrl ?? site_url('referensi/wilayah'));
+$channelsList       = is_array($channels ?? null) ? $channels : [];
+$unpartneredSchools = is_array($unpartneredSchools ?? null) ? $unpartneredSchools : [];
+
+$internalChannels = [];
+$externalChannels = [];
+foreach ($channelsList as $ch) {
+    $parentType = strtoupper((string) ($ch['parent_type'] ?? 'INTERNAL'));
+    if ($parentType === 'EXTERNAL') {
+        $externalChannels[] = $ch;
+    } else {
+        $internalChannels[] = $ch;
+    }
+}
+
+$selectedChannelId = (int) ($channelVal ?? 0);
+$affVal            = strtoupper((string) ($affiliationType ?? 'INTERNAL'));
 if (! in_array($affVal, ['INTERNAL', 'EXTERNAL'], true)) {
     $affVal = 'INTERNAL';
 }
+$intVal = strtoupper((string) ($internalType ?? ''));
+
+// Sync initial affiliation/internal type from selected channel_id when available.
+if ($selectedChannelId > 0) {
+    foreach ($channelsList as $ch) {
+        if ((int) $ch['id'] === $selectedChannelId) {
+            $affVal = strtoupper((string) ($ch['parent_type'] ?? 'INTERNAL')) === 'EXTERNAL' ? 'EXTERNAL' : 'INTERNAL';
+            $intVal = $affVal === 'INTERNAL' ? strtoupper(trim((string) ($ch['sub_type'] ?? ''))) : '';
+            break;
+        }
+    }
+}
 if ($forcesExternal) {
     $affVal = 'EXTERNAL';
+    $intVal = '';
 }
-$intVal         = strtoupper((string) ($internalType ?? ''));
-$isInternal     = $affVal === 'INTERNAL';
-$primaryCards = [
-    'YAYASAN'   => ['label' => 'Yayasan', 'icon' => 'account_balance', 'name_label' => 'Nama Yayasan', 'placeholder' => 'Contoh: Yayasan Al Azhar Kemandoran'],
-    'SEKOLAH'   => ['label' => 'Sekolah', 'icon' => 'school', 'name_label' => 'Nama Sekolah', 'placeholder' => 'Contoh: SD Islam Al Azhar 36 Bandung'],
-    'KOMUNITAS' => ['label' => 'Komunitas', 'icon' => 'groups', 'name_label' => 'Nama Komunitas', 'placeholder' => 'Contoh: Komunitas Relawan Zakat Nusantara'],
-    'MASJID'    => ['label' => 'Masjid', 'icon' => 'mosque', 'name_label' => 'Nama Masjid', 'placeholder' => 'Contoh: Masjid Agung Al Azhar'],
-];
-$showAffiliation = ! isset($showAffiliation) || ! empty($showAffiliation);
-$requireContact  = ! empty($requireContact);
-$wilayahBaseUrl  = (string) ($wilayahBaseUrl ?? site_url('referensi/wilayah'));
+$isInternal = $affVal === 'INTERNAL';
+
+// Derive default channel_id if not yet selected explicitly.
+if ($selectedChannelId === 0) {
+    if (! $isInternal && count($externalChannels) === 1) {
+        $selectedChannelId = (int) $externalChannels[0]['id'];
+    } elseif ($isInternal && $intVal !== '') {
+        foreach ($internalChannels as $ch) {
+            if (strtoupper(trim((string) ($ch['sub_type'] ?? ''))) === $intVal) {
+                $selectedChannelId = (int) $ch['id'];
+                break;
+            }
+        }
+    }
+}
+$singleExternalChannelId = count($externalChannels) === 1 ? (int) $externalChannels[0]['id'] : 0;
+
 $inputTw = 'w-full min-h-11 rounded-[10px] border border-slate-300 bg-white px-3.5 py-2 text-sm text-midnight placeholder:text-slate-500 hover:border-slate-400 focus:border-royal-blue focus:outline-none focus:ring-3 focus:ring-royal-blue/15 transition-colors';
 $boxTw   = ! empty($compact)
     ? 'rounded-2xl border border-cool-gray bg-white p-4 sm:p-5 shadow-card'
     : 'rounded-2xl border border-cool-gray bg-white p-5 sm:p-6 shadow-card';
+$showSchoolPicker = $showAffiliation && ! $isEditMode && $unpartneredSchools !== [];
 ?>
-<div class="space-y-3.5" data-mpz-mitra-controller="<?= esc($prefix) ?>" data-wilayah-base="<?= esc($wilayahBaseUrl) ?>">
+<div
+    class="space-y-3.5"
+    data-mpz-mitra-controller="<?= esc($prefix) ?>"
+    data-wilayah-base="<?= esc($wilayahBaseUrl) ?>"
+    data-single-external-channel-id="<?= $singleExternalChannelId > 0 ? $singleExternalChannelId : '' ?>"
+>
     <?php if ($showAffiliation): ?>
         <input type="hidden" name="affiliation_submitted" value="1">
+        <input type="hidden" name="channel_id" value="<?= $selectedChannelId > 0 ? $selectedChannelId : '' ?>" data-mitra-channel-hidden="1">
     <?php endif; ?>
     <input type="hidden" name="location_submitted" value="1">
 
@@ -45,47 +91,68 @@ $boxTw   = ! empty($compact)
 
         <div class="space-y-3.5">
             <div>
-                <span class="mb-1.5 block text-sm font-semibold text-midnight">Kategori MPZ <span aria-hidden="true" class="text-err-ink">*</span></span>
-                <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="radiogroup" aria-label="Pilih kategori MPZ">
-                    <?php foreach ($primaryCards as $groupKey => $card): ?>
-                        <?php
-                        $catId    = (int) ($primaryIds[$groupKey] ?? 0);
-                        $selected = $activeGroup === $groupKey;
-                        ?>
-                        <label class="mpz-cat-card relative flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:bg-soft-blue hover:border-royal-blue/50 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-royal-blue has-[input:focus-visible]:outline-offset-2 <?= $selected ? 'is-selected' : '' ?>">
-                            <input
-                                type="radio"
-                                class="pointer-events-none absolute opacity-0"
-                                name="<?= esc($prefix) ?>_primary_group"
-                                value="<?= esc($groupKey) ?>"
-                                data-default-category-id="<?= $catId ?>"
-                                data-name-label="<?= esc($card['name_label']) ?>"
-                                data-name-placeholder="<?= esc($card['placeholder']) ?>"
-                                <?= $selected ? 'checked' : '' ?>
-                            >
-                            <span class="ms-icon ms-icon-sm" aria-hidden="true"><?= esc($card['icon']) ?></span>
-                            <span><?= esc($card['label']) ?></span>
-                        </label>
-                    <?php endforeach; ?>
+                <div class="mb-1 flex items-center justify-between gap-2">
+                    <label for="<?= esc($categorySelectId) ?>" class="text-sm font-semibold text-midnight">Kategori MPZ <span aria-hidden="true" class="text-err-ink">*</span></label>
+                    <?php if ($showAffiliation): ?>
+                        <a href="<?= site_url('master/kategori') ?>" class="text-xs font-semibold text-royal-blue hover:underline">+ Kelola Kategori</a>
+                    <?php endif; ?>
                 </div>
+                <select
+                    id="<?= esc($categorySelectId) ?>"
+                    name="category_id"
+                    class="tw-select w-full"
+                    data-tom-select="1"
+                    data-mitra-category-select="1"
+                    data-placeholder="Cari atau pilih kategori MPZ"
+                    required
+                >
+                    <option value="">Pilih kategori MPZ</option>
+                    <?= view('mpz/category_options', [
+                        'categories'          => $categories,
+                        'selectedCategoryId'  => $catIdInt,
+                        'withProfileDefaults' => true,
+                    ]) ?>
+                </select>
             </div>
 
-            <select
-                id="<?= esc($categorySelectId) ?>"
-                name="category_id"
-                class="sr-only"
-                data-mitra-category-select="1"
-                required
-                tabindex="-1"
-                aria-hidden="true"
-            >
-                <option value="">Pilih kategori MPZ</option>
-                <?= view('mpz/category_options', [
-                    'categories'          => $categories,
-                    'selectedCategoryId'  => $catIdInt,
-                    'withProfileDefaults' => true,
-                ]) ?>
-            </select>
+            <?php if ($showSchoolPicker): ?>
+                <div class="rounded-xl border border-info-bg bg-soft-blue/50 p-3.5" data-mitra-school-autofill-wrap="1" <?= $isSchoolCategory ? '' : 'hidden' ?>>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                        <label for="<?= esc($prefix) ?>_internal_school_id" class="text-xs font-bold text-midnight">Ambil dari Master Data Sekolah (Opsional)</label>
+                        <a href="<?= site_url('sekolah-al-azhar') ?>" class="text-xs font-semibold text-royal-blue hover:underline">Buka Direktori</a>
+                    </div>
+                    <select
+                        id="<?= esc($prefix) ?>_internal_school_id"
+                        name="internal_school_id"
+                        class="tw-select w-full"
+                        data-tom-select="1"
+                        data-mitra-school-picker="1"
+                        data-placeholder="Ketik nama sekolah Al Azhar..."
+                    >
+                        <option value="">— Isi manual —</option>
+                        <?php foreach ($unpartneredSchools as $sch): ?>
+                            <?php
+                            $schEmail = (($sch['email_type'] ?? '') === 'Rujukan') ? '' : (string) ($sch['email'] ?? '');
+                            $schLabel = (string) $sch['name'];
+                            $schLoc   = trim(((string) ($sch['city'] ?? '')) . ', ' . ((string) ($sch['province'] ?? '')), ', ');
+                            if ($schLoc !== '') {
+                                $schLabel .= ' — ' . $schLoc;
+                            }
+                            ?>
+                            <option
+                                value="<?= (int) $sch['id'] ?>"
+                                data-name="<?= esc((string) $sch['name']) ?>"
+                                data-province="<?= esc((string) ($sch['province'] ?? '')) ?>"
+                                data-city="<?= esc((string) ($sch['city'] ?? '')) ?>"
+                                data-address="<?= esc((string) ($sch['address'] ?? '')) ?>"
+                                data-phone="<?= esc((string) ($sch['phone_primary'] ?? '')) ?>"
+                                data-email="<?= esc($schEmail) ?>"
+                            ><?= esc($schLabel) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <p class="mt-1 text-[0.72rem] text-slate-600">Memilih sekolah akan mengisi otomatis nama, lokasi, kontak, dan menautkan unit ke Master Data Sekolah saat disimpan.</p>
+                </div>
+            <?php endif; ?>
 
             <div>
                 <label for="<?= esc($prefix) ?>_name" data-mitra-name-label="1" class="mb-1 block text-sm font-semibold text-midnight"><?= esc($activeNameLabel) ?> <span aria-hidden="true" class="text-err-ink">*</span></label>
@@ -122,17 +189,76 @@ $boxTw   = ! empty($compact)
 
                     <div data-mitra-internal-panel="1" <?= $isInternal ? '' : 'hidden' ?>>
                         <span class="mb-1.5 block text-sm font-semibold text-midnight">Status Internal <span aria-hidden="true" class="text-err-ink">*</span></span>
-                        <div class="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Pilih Mitra atau Cabang">
-                            <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-royal-blue has-[input:focus-visible]:outline-offset-2 <?= $intVal === 'MITRA' ? 'is-selected' : '' ?>">
-                                <input type="radio" class="pointer-events-none absolute opacity-0" name="internal_type" value="MITRA" data-internal-required="1" <?= $intVal === 'MITRA' ? 'checked' : '' ?> <?= $isInternal ? 'required' : 'disabled' ?>>
-                                <span>Mitra</span>
-                            </label>
-                            <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-royal-blue has-[input:focus-visible]:outline-offset-2 <?= $intVal === 'CABANG' ? 'is-selected' : '' ?>">
-                                <input type="radio" class="pointer-events-none absolute opacity-0" name="internal_type" value="CABANG" data-internal-required="1" <?= $intVal === 'CABANG' ? 'checked' : '' ?> <?= $isInternal ? 'required' : 'disabled' ?>>
-                                <span>Cabang</span>
-                            </label>
-                        </div>
+                        <?php if ($internalChannels !== []): ?>
+                            <?php $intGridCols = count($internalChannels) > 2 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2'; ?>
+                            <div class="grid <?= $intGridCols ?> gap-2.5" role="radiogroup" aria-label="Pilih status internal">
+                                <?php foreach ($internalChannels as $ch): ?>
+                                    <?php
+                                    $chId    = (int) $ch['id'];
+                                    $chCode  = strtoupper((string) ($ch['code'] ?? ''));
+                                    $chSub   = strtoupper(trim((string) ($ch['sub_type'] ?? '')));
+                                    $radioV  = $chSub !== '' ? $chSub : 'MITRA';
+                                    $chLabel = match ($chCode) {
+                                        'INTERNAL_MITRA'  => 'Mitra',
+                                        'INTERNAL_CABANG' => 'Cabang',
+                                        default           => (string) ($ch['name'] ?? $radioV),
+                                    };
+                                    $isChecked = $isInternal && ($selectedChannelId === $chId || ($selectedChannelId === 0 && $intVal === $radioV));
+                                    ?>
+                                    <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-royal-blue has-[input:focus-visible]:outline-offset-2 <?= $isChecked ? 'is-selected' : '' ?>">
+                                        <input
+                                            type="radio"
+                                            class="pointer-events-none absolute opacity-0"
+                                            name="internal_type"
+                                            value="<?= esc($radioV) ?>"
+                                            data-channel-id="<?= $chId ?>"
+                                            data-internal-required="1"
+                                            <?= $isChecked ? 'checked' : '' ?>
+                                            <?= $isInternal ? 'required' : 'disabled' ?>
+                                        >
+                                        <span><?= esc($chLabel) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?>
+                            <div class="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Pilih Mitra atau Cabang">
+                                <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue <?= $intVal === 'MITRA' ? 'is-selected' : '' ?>">
+                                    <input type="radio" class="pointer-events-none absolute opacity-0" name="internal_type" value="MITRA" data-internal-required="1" <?= $intVal === 'MITRA' ? 'checked' : '' ?> <?= $isInternal ? 'required' : 'disabled' ?>>
+                                    <span>Mitra</span>
+                                </label>
+                                <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue <?= $intVal === 'CABANG' ? 'is-selected' : '' ?>">
+                                    <input type="radio" class="pointer-events-none absolute opacity-0" name="internal_type" value="CABANG" data-internal-required="1" <?= $intVal === 'CABANG' ? 'checked' : '' ?> <?= $isInternal ? 'required' : 'disabled' ?>>
+                                    <span>Cabang</span>
+                                </label>
+                            </div>
+                        <?php endif; ?>
                     </div>
+
+                    <?php if (count($externalChannels) > 1): ?>
+                        <div data-mitra-external-panel="1" <?= ! $isInternal ? '' : 'hidden' ?>>
+                            <span class="mb-1.5 block text-sm font-semibold text-midnight">Kanal Eksternal <span aria-hidden="true" class="text-err-ink">*</span></span>
+                            <div class="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Pilih kanal eksternal">
+                                <?php foreach ($externalChannels as $ch): ?>
+                                    <?php
+                                    $chId      = (int) $ch['id'];
+                                    $isChecked = ! $isInternal && $selectedChannelId === $chId;
+                                    ?>
+                                    <label class="mpz-seg-radio relative flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-midnight transition-colors hover:border-royal-blue/50 hover:bg-soft-blue <?= $isChecked ? 'is-selected' : '' ?>">
+                                        <input
+                                            type="radio"
+                                            class="pointer-events-none absolute opacity-0"
+                                            name="<?= esc($prefix) ?>_external_channel"
+                                            value="<?= $chId ?>"
+                                            data-mitra-external-channel="1"
+                                            <?= $isChecked ? 'checked' : '' ?>
+                                            <?= ! $isInternal ? 'required' : 'disabled' ?>
+                                        >
+                                        <span><?= esc((string) $ch['name']) ?></span>
+                                    </label>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
             <?php else: ?>
                 <p class="rounded-lg border border-info-bg bg-soft-blue/70 px-3 py-2 text-xs text-info-ink">

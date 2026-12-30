@@ -14,6 +14,7 @@ class RoleModel extends Model
         'code',
         'name',
         'description',
+        'scope_mode',
         'permissions_json',
         'is_system',
         'is_active',

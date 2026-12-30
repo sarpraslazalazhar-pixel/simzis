@@ -125,11 +125,14 @@ final class HtmxUxTest extends CIUnitTestCase
 
         $first = $this->withSession(['user_id' => (int) $super['id'], 'last_activity_ts' => time()])
             ->withHeaders(['HX-Request' => 'true'])
-            ->post('master/layanan', [
-                csrf_token() => csrf_hash(),
-                'code'       => 'LAYANAN_A',
-                'name'       => 'Layanan Uji A',
-                'sort_order' => 91,
+            ->post('master/akad', [
+                csrf_token()          => csrf_hash(),
+                'code'                => 'AKAD_HTMX_A',
+                'name'                => 'Akad Uji A',
+                'group_code'          => 'INFAK',
+                'service_code'        => 'ZISWAF',
+                'default_laz_percent' => '10',
+                'sort_order'          => 91,
             ]);
 
         $first->assertRedirect();
@@ -138,14 +141,18 @@ final class HtmxUxTest extends CIUnitTestCase
 
         $second = $this->withSession(['user_id' => (int) $super['id'], 'last_activity_ts' => time()])
             ->withHeaders(['HX-Request' => 'true', 'X-CSRF-TOKEN' => $rotatedToken])
-            ->post('master/layanan', [
-                'code'       => 'LAYANAN_B',
-                'name'       => 'Layanan Uji B',
-                'sort_order' => 92,
+            ->post('master/akad', [
+                'code'                => 'AKAD_HTMX_B',
+                'name'                => 'Akad Uji B',
+                'group_code'          => 'INFAK',
+                'service_code'        => 'ZISWAF',
+                'default_laz_percent' => '15',
+                'sort_order'          => 92,
             ]);
 
         $second->assertRedirect();
-        $this->assertNotNull((new ServiceModel())->where('code', 'LAYANAN_A')->first());
-        $this->assertNotNull((new ServiceModel())->where('code', 'LAYANAN_B')->first());
+        $db = \Config\Database::connect();
+        $this->assertNotNull($db->table('akad_items')->where('code', 'AKAD_HTMX_A')->get()->getRowArray());
+        $this->assertNotNull($db->table('akad_items')->where('code', 'AKAD_HTMX_B')->get()->getRowArray());
     }
 }

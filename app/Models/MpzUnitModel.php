@@ -17,6 +17,7 @@ class MpzUnitModel extends Model
         'name',
         'foundation_name',
         'category_id',
+        'channel_id',
         'affiliation_type',
         'internal_type',
         'region_id',

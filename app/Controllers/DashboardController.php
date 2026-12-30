@@ -3,6 +3,7 @@
 namespace App\Controllers;
 
 use App\Libraries\CollectionPolicy as Policy;
+use App\Libraries\HijriCalendar;
 use Config\Database;
 
 class DashboardController extends BaseController
@@ -25,9 +26,11 @@ class DashboardController extends BaseController
                 'coordinatorRegions'     => [],
                 'coordinatorProvinceCount' => 0,
                 'analytics'              => null,
-                'dashFilters'            => ['year' => '', 'service' => '', 'category_id' => '', 'from' => '', 'until' => ''],
+                'dashFilters'            => ['year' => '', 'service' => '', 'category_id' => '', 'region_id' => '', 'channel_id' => '', 'from' => '', 'until' => ''],
                 'filterYears'            => [],
                 'filterCategories'       => [],
+                'filterRegions'          => [],
+                'filterChannels'         => [],
             ]);
         }
 
@@ -75,7 +78,10 @@ class DashboardController extends BaseController
             && ! $this->auth->hasAnyPermission([
                 'mpz.manage',
                 'master.read',
-                'programs.read',
+                'akad.read',
+                'regions.read',
+                'channels.read',
+                'categories.read',
                 'users.manage',
                 'mpz_users.manage',
                 'onboarding.review',
@@ -83,7 +89,7 @@ class DashboardController extends BaseController
             ]);
 
         $allowedGroups  = $isCoordinatorDashboard ? $this->auth->accessibleGroupIds('groups.read') : null;
-        $allowedRegions = $isCoordinatorDashboard ? $this->auth->accessibleRegionIds('groups.read') : null;
+        $allowedRegions = $isCoordinatorDashboard ? $this->auth->accessibleRegionIds('mpz.read') : null;
 
         $unitsWithoutAccount = null;
         if ($this->auth->hasAnyPermission(['users.manage', 'mpz_users.manage'])) {
@@ -175,23 +181,30 @@ class DashboardController extends BaseController
         }
 
         // Real-time penghimpunan analytics filters (strictly scoped to $allowed).
-        $rawYear  = trim((string) ($this->request->getGet('year') ?? ''));
-        $rawSvc   = strtoupper(trim((string) ($this->request->getGet('service') ?? '')));
-        $rawCat   = (int) ($this->request->getGet('category_id') ?? 0);
-        $rawFrom  = trim((string) ($this->request->getGet('from') ?? ''));
-        $rawUntil = trim((string) ($this->request->getGet('until') ?? ''));
+        $rawYear   = trim((string) ($this->request->getGet('year') ?? ''));
+        $rawSvc    = strtoupper(trim((string) ($this->request->getGet('service') ?? '')));
+        $rawCat    = (int) ($this->request->getGet('category_id') ?? 0);
+        $rawRegion = (int) ($this->request->getGet('region_id') ?? 0);
+        $rawChan   = (int) ($this->request->getGet('channel_id') ?? 0);
+        $rawFrom   = trim((string) ($this->request->getGet('from') ?? ''));
+        $rawUntil  = trim((string) ($this->request->getGet('until') ?? ''));
 
-        $currentYear = (int) date('Y');
-        $yearFilter  = preg_match('/^\d{4}$/D', $rawYear) ? (int) $rawYear : 0;
-        $svcFilter   = isset(Policy::SERVICES[$rawSvc]) ? $rawSvc : '';
-        $fromFilter  = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rawFrom) ? $rawFrom : '';
-        $untilFilter = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rawUntil) ? $rawUntil : '';
-        $catFilter   = $isUnitPicDashboard ? 0 : max(0, $rawCat);
+        $allServiceLabels = Policy::serviceLabels(false);
+        $currentYear      = (int) date('Y');
+        $yearFilter       = preg_match('/^\d{4}$/D', $rawYear) ? (int) $rawYear : 0;
+        $svcFilter        = isset($allServiceLabels[$rawSvc]) ? $rawSvc : '';
+        $fromFilter   = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rawFrom) ? $rawFrom : '';
+        $untilFilter  = preg_match('/^\d{4}-\d{2}-\d{2}$/D', $rawUntil) ? $rawUntil : '';
+        $catFilter    = $isUnitPicDashboard ? 0 : max(0, $rawCat);
+        $regionFilter = ($isUnitPicDashboard || $isCoordinatorDashboard) ? 0 : max(0, $rawRegion);
+        $chanFilter   = $isUnitPicDashboard ? 0 : max(0, $rawChan);
 
         $dashFilters = [
             'year'        => $yearFilter > 0 ? (string) $yearFilter : '',
             'service'     => $svcFilter,
             'category_id' => $catFilter > 0 ? (string) $catFilter : '',
+            'region_id'   => $regionFilter > 0 ? (string) $regionFilter : '',
+            'channel_id'  => $chanFilter > 0 ? (string) $chanFilter : '',
             'from'        => $fromFilter,
             'until'       => $untilFilter,
         ];
@@ -204,6 +217,15 @@ class DashboardController extends BaseController
             ->orderBy('name', 'ASC')
             ->get()
             ->getResultArray();
+        $filterRegions = $db->table('regions')
+            ->select('id, name')
+            ->where('status', 'ACTIVE')
+            ->orderBy('name', 'ASC')
+            ->get()
+            ->getResultArray();
+        $filterChannels = $db->tableExists('channels')
+            ? $db->table('channels')->select('id, name')->where('is_active', 1)->orderBy('parent_type', 'DESC')->orderBy('sort_order', 'ASC')->get()->getResultArray()
+            : [];
 
         $analytics = $this->buildAnalytics($db, $allowed, $dashFilters, $isUnitPicDashboard);
 
@@ -214,6 +236,10 @@ class DashboardController extends BaseController
             $isCoordinatorDashboard => 'Beranda Koordinator Regional',
             default                 => 'Dashboard Overview',
         };
+
+        $isbatReminder = $this->auth->hasPermission('akad.manage')
+            ? HijriCalendar::upcomingIsbatReminder()
+            : null;
 
         return $this->renderView('dashboard/index', [
             'pageTitle'                => $pageTitle,
@@ -230,9 +256,13 @@ class DashboardController extends BaseController
             'coordinatorProvinceCount' => $coordinatorProvinceCount,
             'analytics'                => $analytics,
             'mpzSegments'              => $mpzSegments,
+            'isbatReminder'            => $isbatReminder,
             'dashFilters'              => $dashFilters,
             'filterYears'              => $filterYears,
+            'filterServices'           => $allServiceLabels,
             'filterCategories'         => $filterCategories,
+            'filterRegions'            => $filterRegions,
+            'filterChannels'           => $filterChannels,
         ]);
     }
 
@@ -278,6 +308,15 @@ class DashboardController extends BaseController
      */
     private function buildAnalytics($db, ?array $allowed, array $filters, bool $isUnitPicDashboard): array
     {
+        $serviceLabels      = Policy::serviceLabels(false);
+        $emptyServiceLaz    = [];
+        $emptyServiceTotals = [];
+        foreach ($serviceLabels as $sCode => $sLabel) {
+            $row                  = ['code' => $sCode, 'label' => $sLabel, 'amount' => 0, 'pct' => 0.0];
+            $emptyServiceLaz[]    = $row;
+            $emptyServiceTotals[] = $row;
+        }
+
         $empty = [
             'total_himpun'        => 0,
             'total_laz'           => 0,
@@ -294,16 +333,8 @@ class DashboardController extends BaseController
             'top_unit'            => null,
             'qurban_kambing'      => 0,
             'qurban_sapi'         => 0,
-            'service_laz'         => [
-                ['code' => 'RAMADAN', 'label' => 'Amaliyah Ramadan', 'amount' => 0, 'pct' => 0.0],
-                ['code' => 'QURBAN',  'label' => 'Amaliyah Qurban',  'amount' => 0, 'pct' => 0.0],
-                ['code' => 'ZISWAF',  'label' => 'ZISWAF',           'amount' => 0, 'pct' => 0.0],
-            ],
-            'service_totals'      => [
-                ['code' => 'ZISWAF',  'label' => 'ZISWAF',           'amount' => 0, 'pct' => 0.0],
-                ['code' => 'RAMADAN', 'label' => 'Amaliyah Ramadan', 'amount' => 0, 'pct' => 0.0],
-                ['code' => 'QURBAN',  'label' => 'Amaliyah Qurban',  'amount' => 0, 'pct' => 0.0],
-            ],
+            'service_laz'         => $emptyServiceLaz,
+            'service_totals'      => $emptyServiceTotals,
             'daily_trend'         => [],
             'monthly_trend'       => [],
             'top_units'           => [],
@@ -357,8 +388,8 @@ class DashboardController extends BaseController
         $qurbanKambing  = 0;
         $qurbanSapi     = 0;
 
-        $serviceLazMap  = ['RAMADAN' => 0, 'QURBAN' => 0, 'ZISWAF' => 0];
-        $serviceHMap    = ['ZISWAF' => 0, 'RAMADAN' => 0, 'QURBAN' => 0];
+        $serviceLazMap  = array_fill_keys(array_keys($serviceLabels), 0);
+        $serviceHMap    = array_fill_keys(array_keys($serviceLabels), 0);
         $unitTotals     = [];
         $unitNames      = [];
         $unitCats       = [];
@@ -370,7 +401,7 @@ class DashboardController extends BaseController
         foreach ($deposits as $dep) {
             $did   = (int) $dep['id'];
             $uid   = (int) $dep['unit_id'];
-            $svc   = (string) $dep['service_code'];
+            $svc   = strtoupper((string) $dep['service_code']);
             $ch    = (string) $dep['channel'];
             $date  = (string) $dep['deposit_date'];
             $month = substr($date, 0, 7);
@@ -386,9 +417,10 @@ class DashboardController extends BaseController
             $catAmountMap[$catNm] = ($catAmountMap[$catNm] ?? 0) + $amt;
             $dailyMap[$date]     = ($dailyMap[$date] ?? 0) + $amt;
             $monthlyMap[$month]  = ($monthlyMap[$month] ?? 0) + $amt;
-            if (isset($serviceHMap[$svc])) {
-                $serviceHMap[$svc] += $amt;
+            if (! isset($serviceLabels[$svc])) {
+                $serviceLabels[$svc] = Policy::serviceLabel($svc);
             }
+            $serviceHMap[$svc] = ($serviceHMap[$svc] ?? 0) + $amt;
 
             if (in_array($refSt, ['REFUNDED', 'NO_REFUND'], true) && $dep['laz_rp'] !== null && $dep['return_rp'] !== null) {
                 $lazRp = (int) $dep['laz_rp'];
@@ -406,9 +438,7 @@ class DashboardController extends BaseController
             }
 
             $totalLaz += $lazRp;
-            if (isset($serviceLazMap[$svc])) {
-                $serviceLazMap[$svc] += $lazRp;
-            }
+            $serviceLazMap[$svc] = ($serviceLazMap[$svc] ?? 0) + $lazRp;
 
             foreach ($lines as $ln) {
                 $code = strtoupper((string) ($ln['item_code'] ?? ''));
@@ -420,9 +450,10 @@ class DashboardController extends BaseController
                     }
                 }
                 if ($isUnitPicDashboard) {
-                    $label = $svc === 'QURBAN'
+                    $svcItems = isset($serviceLabels[$svc]) ? Policy::items($svc) : [];
+                    $label    = $svc === 'QURBAN'
                         ? ('Qurban ' . ($code === 'SAPI' ? 'Sapi' : 'Kambing/Domba'))
-                        : (Policy::items($svc)[$code] ?? (string) ($ln['item_name'] ?? $code));
+                        : ($svcItems[$code] ?? (string) ($ln['item_name'] ?? $code));
                     $akadMap[$label] = ($akadMap[$label] ?? 0) + (int) ($ln['amount_rp'] ?? 0);
                 }
             }
@@ -450,7 +481,7 @@ class DashboardController extends BaseController
         }
 
         $serviceLaz = [];
-        foreach (['RAMADAN' => 'Amaliyah Ramadan', 'QURBAN' => 'Amaliyah Qurban', 'ZISWAF' => 'ZISWAF'] as $code => $label) {
+        foreach ($serviceLabels as $code => $label) {
             $amt = $serviceLazMap[$code] ?? 0;
             $serviceLaz[] = [
                 'code'   => $code,
@@ -462,7 +493,7 @@ class DashboardController extends BaseController
         usort($serviceLaz, static fn (array $a, array $b): int => $b['amount'] <=> $a['amount']);
 
         $serviceTotals = [];
-        foreach (['ZISWAF' => 'ZISWAF', 'RAMADAN' => 'Amaliyah Ramadan', 'QURBAN' => 'Amaliyah Qurban'] as $code => $label) {
+        foreach ($serviceLabels as $code => $label) {
             $amt = $serviceHMap[$code] ?? 0;
             $serviceTotals[] = [
                 'code'   => $code,
@@ -582,16 +613,25 @@ class DashboardController extends BaseController
                 $dQ->where('d.deposit_date >=', $filters['year'] . '-01-01');
                 $dQ->where('d.deposit_date <=', $filters['year'] . '-12-31');
             }
+            $segmentMap = Policy::serviceSegmentMap();
             $svcsByUnit = [];
             foreach ($dQ->get()->getResultArray() as $row) {
-                $svcsByUnit[(int) $row['unit_id']][(string) $row['service_code']] = true;
+                $svcsByUnit[(int) $row['unit_id']][strtoupper((string) $row['service_code'])] = true;
             }
             foreach ($unitIds as $uid) {
                 $svcs = $svcsByUnit[$uid] ?? [];
                 if ($svcs === []) {
                     continue;
                 }
-                if (isset($svcs['ZISWAF'])) {
+                $hasRegular = false;
+                foreach (array_keys($svcs) as $sc) {
+                    $seg = $segmentMap[$sc] ?? ($sc === 'ZISWAF' ? 'REGULAR' : 'MOMENTUM');
+                    if ($seg === 'REGULAR') {
+                        $hasRegular = true;
+                        break;
+                    }
+                }
+                if ($hasRegular) {
                     $loyal++;
                 } else {
                     $moment++;
@@ -610,7 +650,7 @@ class DashboardController extends BaseController
                     'label' => 'Loyal',
                     'count' => $loyal,
                     'pct'   => $pct($loyal),
-                    'desc'  => 'MPZ yang rutin berdonasi meski tanpa mandatori (layanan ZISWAF).',
+                    'desc'  => 'MPZ yang rutin berdonasi pada layanan Reguler (seperti ZISWAF).',
                     'color' => '#22c55e',
                 ],
                 [
@@ -618,7 +658,7 @@ class DashboardController extends BaseController
                     'label' => 'Momentum',
                     'count' => $moment,
                     'pct'   => $pct($moment),
-                    'desc'  => 'MPZ yang berdonasi berdasarkan momentum (Ramadan / Qurban).',
+                    'desc'  => 'MPZ yang berdonasi pada layanan Momentum/Musiman (seperti Ramadan / Qurban).',
                     'color' => '#f59e0b',
                 ],
                 [
@@ -647,6 +687,12 @@ class DashboardController extends BaseController
         }
         if ($filters['category_id'] !== '') {
             $builder->where('u.category_id', (int) $filters['category_id']);
+        }
+        if (($filters['region_id'] ?? '') !== '') {
+            $builder->where('u.region_id', (int) $filters['region_id']);
+        }
+        if (($filters['channel_id'] ?? '') !== '') {
+            $builder->where('u.channel_id', (int) $filters['channel_id']);
         }
         if ($filters['from'] !== '') {
             $builder->where('d.deposit_date >=', $filters['from']);
